@@ -258,7 +258,9 @@ export function definePublicUserRoutes(
       const { email, code } = await c.req.json<{ email?: string; code?: string }>().catch(() => ({}) as any);
       try {
         const { userId } = await verifyEmailLoginCode(email ?? "", code ?? "");
-        const session = await createJwtSessionForUserId(userId);
+        const session = await createJwtSessionForUserId(userId, {
+          authMethod: "email_code",
+        });
         return c.json({ token: session.token, expiresAt: session.expiresAt });
       } catch {
         return c.json({ ok: false, error: "invalid_code" }, 400);
@@ -586,7 +588,9 @@ export function definePublicUserRoutes(
         // Existing user -> log them in and drop them into the app as a
         // confirmed member. The landing page defaults to "/" and can be
         // overridden per app via `invitationAcceptRedirectUrl` in the config.
-        const session = await createJwtSessionForUserId(result.userId);
+        const session = await createJwtSessionForUserId(result.userId, {
+          authMethod: "email_link",
+        });
         setAuthCookies(c, session.token);
         return c.redirect(
           `${baseUrl}${_GLOBAL_SERVER_CONFIG.invitationAcceptRedirectUrl}`

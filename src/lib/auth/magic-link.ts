@@ -405,7 +405,12 @@ export const verifyMagicLink = async (
   const { user, tokenId, usedCount } = await verifyEmailToken(token);
 
   // Generate a session token (JWT) backed by a server-side session
-  const { token: sessionToken } = await generateUserSessionJwt(user);
+  const { token: sessionToken } = await generateUserSessionJwt(
+    user,
+    undefined,
+    undefined,
+    { auth: { authMethod: "email_link" } }
+  );
   // Count this redemption instead of deleting the token, so a link pre-opened
   // by an e-mail security scanner does not lock the real user out.
   await redeemMagicLinkToken(tokenId, usedCount);
@@ -429,7 +434,12 @@ export const verifyEmail = async (
     .where(eq(users.id, user.id));
 
   // Generate a session token (JWT) backed by a server-side session
-  const { token: sessionToken } = await generateUserSessionJwt(user);
+  const { token: sessionToken } = await generateUserSessionJwt(
+    user,
+    undefined,
+    undefined,
+    { auth: { authMethod: "email_link" } }
+  );
   // See verifyMagicLink: redeem (count) rather than hard-delete on first use.
   await redeemMagicLinkToken(tokenId, usedCount);
 

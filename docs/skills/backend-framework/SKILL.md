@@ -156,6 +156,13 @@ Available scopes: `"user:read"`, `"tenants:write"`, `"knowledge:read"`, `"files:
 - `c.get("actor")` / `isImpersonated(c)` - who is acting; undefined for normal logins
 - `forbidDuringImpersonation` - middleware (403) for owner-only routes; already applied to password/email change, token refresh, API token creation, passkey registration/deletion; OAuth consent requires a real login
 
+### Login method & passkey step-up
+- Each session row stores `authMethod` (password | passkey | email_link | email_code | oauth | impersonation | unknown), `authenticatedAt`, `passkeyVerifiedAt`; `GET /user/me` returns them as `sessionAuth` (null without session)
+- Pass the method when creating sessions in custom login code: `generateUserSessionJwt(user, exp, claims, { auth: { authMethod: "..." } })` / `createJwtSessionForUserId(userId, { authMethod })` — omitted → "unknown" (never passes a step-up)
+- `requirePasskeyStepUp({ maxAgeSeconds })` (from `@framework/middlewares`, after the auth middleware) - 403 `{ error: "step_up_required" }` unless the session has a user-verified passkey assertion within maxAge (default 600s, or `"session"`); never passes for API/external tokens or impersonation
+- Step-up: `POST /user/passkey/step-up/options` + `/verify` (UV required, challenge bound to the session)
+- `passkeyManagementRequiresStepUp` (default false — set true whenever passkey gates are used; the gate logs a warning otherwise): adding a further passkey or deleting one needs a step-up ≤ 5 min; the first passkey is free
+
 ### API Tokens
 - Created per user, scoped to tenant
 - Stored hashed (SHA-256)

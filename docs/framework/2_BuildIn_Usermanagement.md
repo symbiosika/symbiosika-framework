@@ -408,6 +408,83 @@ These endpoints allow authenticated users to manage their own account and member
 
 ---
 
+### Login method & passkey step-up
+
+Every login session records **how** the user authenticated and **when** they
+last proved a passkey. Both live on the server-side session row (not in the
+JWT — the auth cookie is HttpOnly anyway), and `GET /user/me` returns them:
+
+```json
+"sessionAuth": {
+  "method": "password",          // password | passkey | email_link | email_code | oauth | impersonation | unknown
+  "authenticatedAt": "2026-12-05T09:12:00.000Z",
+  "passkeyVerifiedAt": null      // last user-verified passkey assertion in this session
+}
+```
+
+`sessionAuth` is `null` for tokens without a session (API tokens, server
+connections, auth0/hanko). A token refresh keeps all three values; it neither
+loses nor gains a passkey proof.
+
+**Gating a route** — the UI can hide buttons based on `sessionAuth`, but only
+the server enforces the rule:
+
+```ts
+import { authAndSetUsersInfo, requirePasskeyStepUp } from "@framework/middlewares";
+
+app.post(
+  "/api/v1/billing/payout",
+  authAndSetUsersInfo,
+  requirePasskeyStepUp({ maxAgeSeconds: 300 }), // default: 600 (10 min)
+  handler
+);
+```
+
+`maxAgeSeconds: "session"` accepts any passkey proof of the current session
+(e.g. "this session was opened with a passkey"). The gate never opens for API
+tokens, external tokens or impersonation sessions. Without a fresh proof it
+answers:
+
+```json
+403 { "error": "step_up_required", "method": "passkey",
+      "reason": "not_verified" | "expired" | "no_session" | "impersonation",
+      "maxAgeSeconds": 300 }
+```
+
+**Step-up flow** (client, e.g. with `@simplewebauthn/browser`):
+
+1. `POST /api/v1/user/passkey/step-up/options` → `{ options, challengeToken }`
+2. `startAuthentication({ optionsJSON: options })`
+3. `POST /api/v1/user/passkey/step-up/verify` with `{ challengeToken, credential }`
+   → `{ verified: true, passkeyVerifiedAt }`
+4. Retry the original request.
+
+The step-up requires user verification (PIN/biometrics), and its challenge is
+single-use and bound to the session that requested it. A passkey **login**
+counts as a step-up only if the authenticator performed user verification.
+
+**Protect passkey management when you use passkey gates.** Turn on
+`passkeyManagementRequiresStepUp` (default `false`, for backwards
+compatibility):
+
+```ts
+defineServer({
+  // ...
+  passkeyManagementRequiresStepUp: true,
+});
+```
+
+Then adding a further passkey or deleting one needs a passkey step-up from the
+last 5 minutes (403 `step_up_required` otherwise — the frontend runs the same
+step-up flow). Without it, a stolen password or magic-link session can enrol
+its own passkey (or remove the owner's) and pass every gate;
+`requirePasskeyStepUp` logs a warning once if the option is off. The **first**
+passkey of an account can always be added without step-up — so an account
+without a passkey is only as strong as its other login methods. If a user loses
+all their passkeys, an admin has to remove the stale ones.
+
+---
+
 ### Changing the email address
 
 The email address is a user's identity (login, invitations, password reset all

@@ -33,6 +33,7 @@ import {
   joinRegistrationDomainTenant,
 } from "../usermanagement/invitations";
 import { normalizeEmail } from "../utils/email";
+import { getSessionAuthContext, type SessionAuthInit } from "./session-auth";
 
 // JWT_PRIVATE_KEY will be set by the key generation utility in hono-middlewares.ts
 const JWT_PRIVATE_KEY = process.env.JWT_PRIVATE_KEY || "";
@@ -195,9 +196,25 @@ export const generateUserSessionJwt = async (
   },
   expiresIn: number = _GLOBAL_SERVER_CONFIG.jwtExpiresAfter,
   additionalClaims?: Record<string, any>,
-  options: { recordLogin?: boolean } = {}
+  options: {
+    recordLogin?: boolean;
+    /**
+     * How the user authenticated (stored on the session, see session-auth.ts).
+     * Omitted → "unknown", which never satisfies a step-up requirement.
+     */
+    auth?: SessionAuthInit;
+  } = {}
 ) => {
-  const { sid, expiresAt } = await createUserSession(user.id, expiresIn);
+  // An impersonation session must never inherit the target's (or anyone's)
+  // auth proof: it is always recorded as such, without passkey verification.
+  const auth: SessionAuthInit = additionalClaims?.act
+    ? { authMethod: "impersonation" }
+    : (options.auth ?? { authMethod: "unknown" });
+  const { sid, expiresAt } = await createUserSession(
+    user.id,
+    expiresIn,
+    auth
+  );
   // An impersonation session (`act` claim) is not a login of the user.
   if (options.recordLogin !== false && !additionalClaims?.act) {
     await recordUserLogin(user.id);
@@ -214,7 +231,10 @@ export const generateUserSessionJwt = async (
 /**
  * Creates a JWT and session for an existing user (e.g. passkey login).
  */
-export const createJwtSessionForUserId = async (userId: string) => {
+export const createJwtSessionForUserId = async (
+  userId: string,
+  auth?: SessionAuthInit
+) => {
   const user = await getDb()
     .select({
       id: users.id,
@@ -227,7 +247,12 @@ export const createJwtSessionForUserId = async (userId: string) => {
   if (!user[0]) {
     throw new Error("User not found");
   }
-  const { token, expiresAt } = await generateUserSessionJwt(user[0]);
+  const { token, expiresAt } = await generateUserSessionJwt(
+    user[0],
+    undefined,
+    undefined,
+    { auth }
+  );
   return {
     token,
     expiresAt,
@@ -245,7 +270,12 @@ const checkAndCreateSession = async (
 ) => {
   const user = await getUserFromDb(email, password, sendVerificationEmail);
 
-  const { token, expiresAt } = await generateUserSessionJwt(user);
+  const { token, expiresAt } = await generateUserSessionJwt(
+    user,
+    undefined,
+    undefined,
+    { auth: { authMethod: "password" } }
+  );
   return { token, expiresAt };
 };
 
@@ -530,12 +560,30 @@ export const LocalAuth = {
       throw "User not found";
     }
     // Rotate the session: the refreshed token gets a new session and the old
-    // one is revoked, so a refresh truly replaces the previous token.
+    // one is revoked, so a refresh truly replaces the previous token. The new
+    // session keeps the login's auth context (method, login time, passkey
+    // proof) — a refresh is not a new authentication, so it neither loses nor
+    // gains a step-up. Without a (valid) current session there is nothing to
+    // carry over: the new session is "unknown" and satisfies no step-up.
+    const previous = currentSid
+      ? await getSessionAuthContext(currentSid, userId)
+      : null;
+    if (previous?.method === "impersonation") {
+      // Also blocked by the route; never turn an impersonation into a login.
+      throw "Cannot refresh an impersonation session";
+    }
+    const auth: SessionAuthInit = previous
+      ? {
+          authMethod: previous.method,
+          authenticatedAt: previous.authenticatedAt ?? undefined,
+          passkeyVerifiedAt: previous.passkeyVerifiedAt,
+        }
+      : { authMethod: "unknown" };
     const { token, expiresAt } = await generateUserSessionJwt(
       user[0],
       undefined,
       undefined,
-      { recordLogin: false }
+      { recordLogin: false, auth }
     );
     if (currentSid) {
       await revokeSession(currentSid);
