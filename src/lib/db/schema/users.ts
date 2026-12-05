@@ -192,6 +192,16 @@ export const sessions = pgBaseTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     expires: timestamp("expires", { mode: "string" }).notNull(),
+    // How the user authenticated when this login started (see
+    // `SessionAuthMethod` in lib/auth/session-auth.ts). Carried over on token
+    // refresh. Rows from before this column existed read "unknown", which
+    // never satisfies a step-up requirement.
+    authMethod: text("auth_method").notNull().default("unknown"),
+    // When the login itself happened (not refreshed on token refresh).
+    authenticatedAt: timestamp("authenticated_at", { mode: "string" }),
+    // Last user-verified passkey assertion within this session — at login or
+    // via step-up. Basis for `requirePasskeyStepUp`.
+    passkeyVerifiedAt: timestamp("passkey_verified_at", { mode: "string" }),
   },
   (sessions) => [
     index("sessions_user_id_idx").on(sessions.userId),

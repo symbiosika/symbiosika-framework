@@ -115,6 +115,11 @@ export interface ServerSpecificConfig {
   // Magic link, e-mail code, passkeys and social logins keep working.
   // Default: false (password login enabled).
   disablePasswordLogin?: boolean;
+  // Adding a further passkey (when the user already has one) and deleting a
+  // passkey require a fresh passkey step-up. Without this, anyone holding a
+  // password/magic-link session could enrol their own passkey and pass every
+  // `requirePasskeyStepUp` gate. Default: true.
+  passkeyManagementRequiresStepUp?: boolean;
   jwtExpiresAfter?: number;
   // TTL for magic-link tokens (login, email verification, password reset),
   // in seconds. Default 900 (15m).

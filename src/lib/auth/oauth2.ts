@@ -104,7 +104,9 @@ export let MICROSOFT_AUTH_IS_ACTIVE = false;
 
 if (isOAuthProviderActive("google")) {
   GOOGLE_AUTH_IS_ACTIVE = true;
-  log.info("Google Auth active. Redirect URI: " + getOAuthRedirectUri("google"));
+  log.info(
+    "Google Auth active. Redirect URI: " + getOAuthRedirectUri("google")
+  );
 }
 
 if (isOAuthProviderActive("microsoft")) {
@@ -186,9 +188,7 @@ export const decodeOAuthTransaction = (
 ): OAuthLoginTransaction | null => {
   if (!value) return null;
   try {
-    const parsed = JSON.parse(
-      Buffer.from(value, "base64url").toString("utf8")
-    );
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
     if (
       typeof parsed?.state !== "string" ||
       typeof parsed?.verifier !== "string" ||
@@ -246,7 +246,10 @@ export type OAuthProfile = {
  *    `hanko`, …) do match — that is exactly the linked case below, where the
  *    id was backfilled but `provider` stayed as it was.
  */
-async function findUserByExternalId(extUserId: string, provider: OAuthProvider) {
+async function findUserByExternalId(
+  extUserId: string,
+  provider: OAuthProvider
+) {
   if (!extUserId) return undefined;
 
   const candidates = await getDb()
@@ -547,7 +550,12 @@ export const completePendingOAuthRegistration = async (
 
   const existing = await findOAuthUser(profile);
   if (existing) {
-    const { token, expiresAt } = await generateUserSessionJwt(existing);
+    const { token, expiresAt } = await generateUserSessionJwt(
+      existing,
+      undefined,
+      undefined,
+      { auth: { authMethod: "oauth" } }
+    );
     return { token, expiresAt, user: existing, redirect };
   }
 
@@ -571,7 +579,12 @@ export const completePendingOAuthRegistration = async (
   }
 
   const user = await createOAuthUser(profile, setTenantId, { invitationCode });
-  const { token, expiresAt } = await generateUserSessionJwt(user);
+  const { token, expiresAt } = await generateUserSessionJwt(
+    user,
+    undefined,
+    undefined,
+    { auth: { authMethod: "oauth" } }
+  );
 
   return { token, expiresAt, user, redirect };
 };
@@ -656,9 +669,7 @@ async function fetchOAuthProfile(
   // The provider's stable subject id: Microsoft's `oid`, Google's `sub`. It is
   // the primary key of the identity, so a response without one is refused
   // rather than stored as the string "undefined".
-  const id = String(
-    (provider === "google" ? info.sub : info.id) ?? ""
-  ).trim();
+  const id = String((provider === "google" ? info.sub : info.id) ?? "").trim();
 
   if (id === "") {
     throw new Error(`${provider} profile has no subject id`);
@@ -685,7 +696,9 @@ export type OAuthCallbackResult =
   | {
       status: "authenticated";
       token: string;
-      expiresAt: Awaited<ReturnType<typeof generateUserSessionJwt>>["expiresAt"];
+      expiresAt: Awaited<
+        ReturnType<typeof generateUserSessionJwt>
+      >["expiresAt"];
       user: NonNullable<Awaited<ReturnType<typeof findOAuthUser>>>;
     }
   | {
@@ -711,7 +724,11 @@ export const OAuthAuth = {
     /** Where to send the user once the account exists (kept in the token). */
     redirect = "/"
   ): Promise<OAuthCallbackResult> {
-    const accessToken = await exchangeCodeForToken(provider, code, codeVerifier);
+    const accessToken = await exchangeCodeForToken(
+      provider,
+      code,
+      codeVerifier
+    );
     const profile = await fetchOAuthProfile(provider, accessToken);
 
     const existing = await findOAuthUser(profile);
@@ -745,7 +762,12 @@ export const OAuthAuth = {
       throw new Error("Failed to find or create user");
     }
 
-    const { token, expiresAt } = await generateUserSessionJwt(user);
+    const { token, expiresAt } = await generateUserSessionJwt(
+      user,
+      undefined,
+      undefined,
+      { auth: { authMethod: "oauth" } }
+    );
 
     return { status: "authenticated", token, expiresAt, user };
   },

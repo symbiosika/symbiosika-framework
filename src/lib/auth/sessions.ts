@@ -23,6 +23,7 @@ import {
   getSessionCache,
   deleteSessionCache,
 } from "../utils/redis-cache";
+import type { SessionAuthInit } from "./session-auth";
 
 /**
  * Create a new session row for a user and return its id.
@@ -30,16 +31,22 @@ import {
  */
 export const createUserSession = async (
   userId: string,
-  ttlSeconds: number
+  ttlSeconds: number,
+  auth: SessionAuthInit = { authMethod: "unknown" }
 ): Promise<{ sid: string; expiresAt: Date }> => {
   const sid = nanoid(32);
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
 
-  await getDb().insert(sessions).values({
-    sessionToken: sid,
-    userId,
-    expires: expiresAt.toISOString(),
-  });
+  await getDb()
+    .insert(sessions)
+    .values({
+      sessionToken: sid,
+      userId,
+      expires: expiresAt.toISOString(),
+      authMethod: auth.authMethod,
+      authenticatedAt: auth.authenticatedAt ?? new Date().toISOString(),
+      passkeyVerifiedAt: auth.passkeyVerifiedAt ?? null,
+    });
 
   await setSessionCache(sid, userId, ttlSeconds);
 

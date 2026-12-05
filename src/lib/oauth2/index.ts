@@ -391,7 +391,9 @@ export function defineOAuth2Routes(app: App, API_BASE_PATH: string) {
       .catch(() => ({}) as any);
     try {
       const { userId } = await verifyEmailLoginCode(email ?? "", code ?? "");
-      const session = await createJwtSessionForUserId(userId);
+      const session = await createJwtSessionForUserId(userId, {
+        authMethod: "email_code",
+      });
       setAuthCookies(c, session.token);
       return c.json({ ok: true });
     } catch {

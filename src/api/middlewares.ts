@@ -17,6 +17,17 @@ export {
 } from "../lib/utils/hono-middlewares";
 export { validateScope } from "../lib/utils/validate-scope";
 export {
+  requirePasskeyStepUp,
+  checkPasskeyStepUp,
+  getRequestSessionAuthContext,
+  DEFAULT_PASSKEY_STEP_UP_MAX_AGE_SECONDS,
+  STEP_UP_REQUIRED_ERROR,
+  type PasskeyStepUpOptions,
+  type PasskeyStepUpStatus,
+  type SessionAuthContext,
+  type SessionAuthMethod,
+} from "../lib/auth/session-auth";
+export {
   isTenantMember,
   isTenantAdmin,
   checkTenantIdInBody,

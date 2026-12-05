@@ -74,7 +74,14 @@ import {
   passkeyRegistrationVerify,
   listPasskeysForUser,
   deletePasskeyForUser,
+  passkeyStepUpOptions,
+  passkeyStepUpVerify,
+  assertPasskeyManagementAllowed,
 } from "../../lib/auth/passkeys";
+import {
+  SESSION_AUTH_METHODS,
+  getRequestSessionAuthContext,
+} from "../../lib/auth/session-auth";
 
 /**
  * Define the payment routes
@@ -110,6 +117,17 @@ export function defineSecuredUserRoutes(
                     })
                   ),
                   sessionExpiresAt: v.nullable(v.string()),
+                  // How the current session was authenticated; null for
+                  // tokens without a session (API/external tokens). Use it to
+                  // show or hide passkey-gated UI — the server still enforces
+                  // the gate itself via `requirePasskeyStepUp`.
+                  sessionAuth: v.nullable(
+                    v.object({
+                      method: v.picklist(SESSION_AUTH_METHODS),
+                      authenticatedAt: v.nullable(v.string()),
+                      passkeyVerifiedAt: v.nullable(v.string()),
+                    })
+                  ),
                 })
               ),
             },
@@ -123,9 +141,12 @@ export function defineSecuredUserRoutes(
         // check if id is set
         const uid = c.get("usersId");
         const user = await getUserById(uid);
-        const { actor, sessionExpiresAt } = await getSessionActorInfo(c);
+        const [{ actor, sessionExpiresAt }, sessionAuth] = await Promise.all([
+          getSessionActorInfo(c),
+          getRequestSessionAuthContext(c),
+        ]);
 
-        return c.json({ ...user, actor, sessionExpiresAt });
+        return c.json({ ...user, actor, sessionExpiresAt, sessionAuth });
       } catch (err) {
         throw new HTTPException(500, {
           message: "Error getting user: " + err,
@@ -1204,6 +1225,8 @@ export function defineSecuredUserRoutes(
       if (!isPasskeysEnabledForLocalAuth()) {
         throw new HTTPException(404, { message: "Passkeys are not enabled" });
       }
+      // Outside the try: its 403 step_up_required must reach the client as is.
+      await assertPasskeyManagementAllowed(c, c.get("usersId"), "add");
       try {
         const userId = c.get("usersId");
         const r = await passkeyRegistrationOptions(c, userId);
@@ -1246,6 +1269,8 @@ export function defineSecuredUserRoutes(
       if (!isPasskeysEnabledForLocalAuth()) {
         throw new HTTPException(404, { message: "Passkeys are not enabled" });
       }
+      // Checked again here: this is where the credential is stored.
+      await assertPasskeyManagementAllowed(c, c.get("usersId"), "add");
       try {
         const userId = c.get("usersId");
         const body = c.req.valid("json");
@@ -1258,6 +1283,104 @@ export function defineSecuredUserRoutes(
       } catch (err) {
         throw new HTTPException(400, {
           message: "Passkey registration failed: " + err,
+        });
+      }
+    }
+  );
+
+  /**
+   * Passkey step-up, part 1: WebAuthn request options for the current session.
+   * Call this when a route answered 403 `{ error: "step_up_required" }`.
+   */
+  app.post(
+    API_BASE_PATH + "/user/passkey/step-up/options",
+    authAndSetUsersInfo,
+    // The actor cannot prove to be the account owner.
+    forbidDuringImpersonation,
+    describeRoute({
+      tags: ["user"],
+      summary: "Begin passkey step-up (re-verification) for the current session",
+      responses: {
+        200: {
+          description: "PublicKeyCredentialRequestOptions + challenge token",
+        },
+      },
+    }),
+    validateScope("user:write"),
+    async (c) => {
+      if (!isPasskeysEnabledForLocalAuth()) {
+        throw new HTTPException(404, { message: "Passkeys are not enabled" });
+      }
+      try {
+        const r = await passkeyStepUpOptions(
+          c,
+          c.get("usersId"),
+          c.get("sessionId")
+        );
+        return c.json({
+          options: r.options,
+          challengeToken: r.challengeToken,
+        });
+      } catch (err) {
+        throw new HTTPException(400, {
+          message: "Passkey step-up failed: " + err,
+        });
+      }
+    }
+  );
+
+  /**
+   * Passkey step-up, part 2: verify the assertion. Marks the current session
+   * as passkey-verified (`sessionAuth.passkeyVerifiedAt`); retry the original
+   * request afterwards.
+   */
+  app.post(
+    API_BASE_PATH + "/user/passkey/step-up/verify",
+    authAndSetUsersInfo,
+    forbidDuringImpersonation,
+    describeRoute({
+      tags: ["user"],
+      summary: "Complete passkey step-up for the current session",
+      responses: {
+        200: {
+          description: "Success",
+          content: {
+            "application/json": {
+              schema: resolver(
+                v.object({
+                  verified: v.literal(true),
+                  passkeyVerifiedAt: v.string(),
+                })
+              ),
+            },
+          },
+        },
+      },
+    }),
+    validateScope("user:write"),
+    validator(
+      "json",
+      v.object({
+        challengeToken: v.string(),
+        credential: v.any(),
+      })
+    ),
+    async (c) => {
+      if (!isPasskeysEnabledForLocalAuth()) {
+        throw new HTTPException(404, { message: "Passkeys are not enabled" });
+      }
+      try {
+        const body = c.req.valid("json");
+        const r = await passkeyStepUpVerify(
+          c,
+          c.get("usersId"),
+          c.get("sessionId"),
+          { challengeToken: body.challengeToken, credential: body.credential }
+        );
+        return c.json(r);
+      } catch (err) {
+        throw new HTTPException(400, {
+          message: "Passkey step-up failed: " + err,
         });
       }
     }
@@ -1317,6 +1440,7 @@ export function defineSecuredUserRoutes(
       if (!isPasskeysEnabledForLocalAuth()) {
         throw new HTTPException(404, { message: "Passkeys are not enabled" });
       }
+      await assertPasskeyManagementAllowed(c, c.get("usersId"), "delete");
       try {
         const { passkeyId } = c.req.valid("param");
         await deletePasskeyForUser(c.get("usersId"), passkeyId);
