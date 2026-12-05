@@ -247,6 +247,31 @@ an invitation code, default `/oauth-invitation-code.html`).
 Redirect URI to register with the provider:
 `<baseUrl><basePath>/user/auth/<provider>/callback`
 
+### Disabling the password login
+
+Apps that may only use passwordless logins (magic link, e-mail code, passkey,
+social login) switch the classic e-mail + password login off completely:
+
+```ts
+defineServer({
+  // ...
+  disablePasswordLogin: true,
+});
+```
+
+Then every password flow answers **403**, checked in the routes and again in
+`LocalAuth` (so custom routes calling `LocalAuth.login()` etc. are covered too):
+
+- `POST /user/login` with a password (a `magicLinkToken` still works)
+- `POST /user/register`, `POST /user/forgot-password`, `POST /user/reset-password`
+- `PUT /user/me/password`
+- `POST /oauth/login/password` (the OAuth2 login page hides the password form)
+
+`GET /user/login-methods` returns `{ "password": false }`; the bundled
+`login.html` hides its password link, and `password-login.html` /
+`reset-password.html` redirect to `login.html`. Custom login pages should use
+this endpoint the same way. Default: `false` (password login enabled).
+
 ---
 
 ## User Self-Service Endpoints (JWT required)

@@ -28,6 +28,7 @@ export const _GLOBAL_SERVER_CONFIG = {
   logoUrl: undefined as string | undefined,
   allowedOrigins: <string[]>[],
   authType: <"local" | "auth0" | "hanko">"local",
+  disablePasswordLogin: false,
   loginUrl: "/login.html",
   magicLoginVerifyUrl: "/magic-login-verify.html",
   verifyEmailUrl: "/verify-email.html",
@@ -122,6 +123,8 @@ export const setGlobalServerConfig = (config: ServerSpecificConfig) => {
     : [];
 
   _GLOBAL_SERVER_CONFIG.authType = config.authType ?? "local";
+  _GLOBAL_SERVER_CONFIG.disablePasswordLogin =
+    config.disablePasswordLogin === true;
 
   if (config.jwtExpiresAfter) {
     _GLOBAL_SERVER_CONFIG.jwtExpiresAfter = config.jwtExpiresAfter;

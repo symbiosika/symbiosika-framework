@@ -7,6 +7,7 @@
  *
  * See docs/framework/16_OAuth2_OIDC_Provider.md
  */
+import { isPasswordLoginEnabled } from "../auth/password-login";
 import type { Hono } from "hono";
 import type { Context } from "hono";
 import { eq } from "drizzle-orm";
@@ -245,6 +246,7 @@ export function defineOAuth2Routes(app: App, API_BASE_PATH: string) {
         appName: _GLOBAL_SERVER_CONFIG.appName,
         logoUrl: _GLOBAL_SERVER_CONFIG.logoUrl,
         authorizeQuery,
+        passwordLoginEnabled: isPasswordLoginEnabled(),
       }));
     }
 
@@ -398,6 +400,9 @@ export function defineOAuth2Routes(app: App, API_BASE_PATH: string) {
   });
 
   app.post("/oauth/login/password", async (c) => {
+    if (!isPasswordLoginEnabled()) {
+      return c.json({ ok: false, error: "password_login_disabled" }, 403);
+    }
     const { email, password } = await c.req
       .json<{ email?: string; password?: string }>()
       .catch(() => ({}) as any);

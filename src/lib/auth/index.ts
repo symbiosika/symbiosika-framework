@@ -1,4 +1,5 @@
 import { eq, and, isNull } from "drizzle-orm";
+import { assertPasswordLoginEnabled } from "./password-login";
 import {
   invitationCodes,
   tenantMembers,
@@ -368,6 +369,7 @@ export const checkGeneralInvitationCode = async (
  */
 export const LocalAuth = {
   async authorize(email: string, password: string) {
+    assertPasswordLoginEnabled();
     return await getUserFromDb(email, password);
   },
 
@@ -381,6 +383,7 @@ export const LocalAuth = {
       [key: string]: any;
     }
   ) {
+    assertPasswordLoginEnabled();
     const email = normalizeEmail(rawEmail);
     log.info(`Registering user: ${email}`);
 
@@ -461,6 +464,7 @@ export const LocalAuth = {
   },
 
   async login(email: string, password: string, sendVerificationEmail = true) {
+    assertPasswordLoginEnabled();
     return await checkAndCreateSession(email, password, sendVerificationEmail);
   },
 
@@ -499,6 +503,7 @@ export const LocalAuth = {
   },
 
   async setNewPassword(userId: string, newPassword: string) {
+    assertPasswordLoginEnabled();
     return await setNewPassword(userId, newPassword);
   },
 
@@ -507,6 +512,7 @@ export const LocalAuth = {
     oldPassword: string,
     newPassword: string
   ) {
+    assertPasswordLoginEnabled();
     return await changePassword(email, oldPassword, newPassword);
   },
 
@@ -538,6 +544,7 @@ export const LocalAuth = {
   },
 
   async forgotPasswort(rawEmail: string, sendWelcomeText = false) {
+    assertPasswordLoginEnabled();
     const email = normalizeEmail(rawEmail);
     // Look up the user but never reveal whether the address exists — returning
     // a different result / error for unknown emails enables account
