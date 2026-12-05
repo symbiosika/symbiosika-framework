@@ -15,6 +15,8 @@ import { HTTPException } from "hono/http-exception";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "../db/db-connection";
 import { sessions } from "../db/db-schema";
+import { _GLOBAL_SERVER_CONFIG } from "../../store";
+import log from "../log";
 
 /**
  * How a session was established. `unknown` covers sessions created before this
@@ -211,6 +213,29 @@ export const stepUpRequiredException = (
     ),
   });
 
+let unprotectedManagementWarned = false;
+
+/**
+ * A passkey gate is only as strong as the way passkeys get enrolled. Checked
+ * on use (not at route definition, which may run before `defineServer()` has
+ * applied the config) and logged once per process.
+ */
+const warnIfPasskeyManagementUnprotected = () => {
+  if (
+    unprotectedManagementWarned ||
+    _GLOBAL_SERVER_CONFIG.passkeyManagementRequiresStepUp
+  ) {
+    return;
+  }
+  unprotectedManagementWarned = true;
+  log.info(
+    "[auth] WARNING: requirePasskeyStepUp is in use, but " +
+      "passkeyManagementRequiresStepUp is off — a password or magic-link " +
+      "session can enrol its own passkey and pass every passkey gate. " +
+      "Set passkeyManagementRequiresStepUp: true in defineServer()."
+  );
+};
+
 /**
  * HONO Middleware: require a recent, user-verified passkey assertion in the
  * current session. Must run after the auth middleware.
@@ -235,6 +260,7 @@ export const requirePasskeyStepUp = (options: PasskeyStepUpOptions = {}) => {
   }
 
   return async (c: Context, next: Function) => {
+    warnIfPasskeyManagementUnprotected();
     const status = await checkPasskeyStepUp(c, { maxAgeSeconds });
     if (!status.ok) {
       throw stepUpRequiredException(status.reason, maxAgeSeconds);

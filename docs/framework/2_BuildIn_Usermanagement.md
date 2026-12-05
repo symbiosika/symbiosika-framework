@@ -463,14 +463,25 @@ The step-up requires user verification (PIN/biometrics), and its challenge is
 single-use and bound to the session that requested it. A passkey **login**
 counts as a step-up only if the authenticator performed user verification.
 
-**Passkey management is protected too** (`passkeyManagementRequiresStepUp`,
-default `true`): adding a further passkey or deleting one needs a passkey
-step-up from the last 5 minutes. Otherwise a stolen password or magic-link
-session could enrol its own passkey (or remove the owner's) and pass every
-gate. The **first** passkey of an account can be added without step-up — so an
-account without a passkey is only as strong as its other login methods. If a
-user loses all their passkeys, an admin has to remove the stale ones (or the
-app sets `passkeyManagementRequiresStepUp: false`).
+**Protect passkey management when you use passkey gates.** Turn on
+`passkeyManagementRequiresStepUp` (default `false`, for backwards
+compatibility):
+
+```ts
+defineServer({
+  // ...
+  passkeyManagementRequiresStepUp: true,
+});
+```
+
+Then adding a further passkey or deleting one needs a passkey step-up from the
+last 5 minutes (403 `step_up_required` otherwise — the frontend runs the same
+step-up flow). Without it, a stolen password or magic-link session can enrol
+its own passkey (or remove the owner's) and pass every gate;
+`requirePasskeyStepUp` logs a warning once if the option is off. The **first**
+passkey of an account can always be added without step-up — so an account
+without a passkey is only as strong as its other login methods. If a user loses
+all their passkeys, an admin has to remove the stale ones.
 
 ---
 

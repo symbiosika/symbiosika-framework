@@ -116,9 +116,10 @@ export interface ServerSpecificConfig {
   // Default: false (password login enabled).
   disablePasswordLogin?: boolean;
   // Adding a further passkey (when the user already has one) and deleting a
-  // passkey require a fresh passkey step-up. Without this, anyone holding a
-  // password/magic-link session could enrol their own passkey and pass every
-  // `requirePasskeyStepUp` gate. Default: true.
+  // passkey require a fresh passkey step-up. Turn this on as soon as the app
+  // uses `requirePasskeyStepUp`: without it, anyone holding a
+  // password/magic-link session can enrol their own passkey and pass every
+  // passkey gate. Default: false (backwards compatible).
   passkeyManagementRequiresStepUp?: boolean;
   jwtExpiresAfter?: number;
   // TTL for magic-link tokens (login, email verification, password reset),

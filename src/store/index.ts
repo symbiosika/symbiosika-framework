@@ -29,7 +29,7 @@ export const _GLOBAL_SERVER_CONFIG = {
   allowedOrigins: <string[]>[],
   authType: <"local" | "auth0" | "hanko">"local",
   disablePasswordLogin: false,
-  passkeyManagementRequiresStepUp: true,
+  passkeyManagementRequiresStepUp: false,
   loginUrl: "/login.html",
   magicLoginVerifyUrl: "/magic-login-verify.html",
   verifyEmailUrl: "/verify-email.html",
@@ -127,7 +127,7 @@ export const setGlobalServerConfig = (config: ServerSpecificConfig) => {
   _GLOBAL_SERVER_CONFIG.disablePasswordLogin =
     config.disablePasswordLogin === true;
   _GLOBAL_SERVER_CONFIG.passkeyManagementRequiresStepUp =
-    config.passkeyManagementRequiresStepUp !== false;
+    config.passkeyManagementRequiresStepUp === true;
 
   if (config.jwtExpiresAfter) {
     _GLOBAL_SERVER_CONFIG.jwtExpiresAfter = config.jwtExpiresAfter;

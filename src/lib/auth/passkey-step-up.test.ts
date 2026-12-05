@@ -12,6 +12,7 @@ import {
   beforeAll,
   afterAll,
   afterEach,
+  spyOn,
 } from "bun:test";
 import crypto from "node:crypto";
 import { Hono } from "hono";
@@ -42,6 +43,7 @@ import {
 } from "./passkeys";
 import { requirePasskeyStepUp } from "./session-auth";
 import { isSessionValid } from "./sessions";
+import log from "../log";
 
 const ORIGIN = "http://localhost:3100";
 const RP_ID = "localhost";
@@ -664,6 +666,28 @@ describe("passkey management", () => {
 
     expect((await stepUp(token, authenticator)).status).toBe(200);
     expect((await call("DELETE", path, token)).status).toBe(200);
+  });
+
+  test("a passkey gate warns once while management is unprotected", async () => {
+    const spy = spyOn(log, "info");
+    try {
+      const token = await passwordLogin(withPasskey);
+      const warnings = () =>
+        spy.mock.calls.filter((args) =>
+          String(args[0]).includes("passkeyManagementRequiresStepUp is off")
+        ).length;
+
+      _GLOBAL_SERVER_CONFIG.passkeyManagementRequiresStepUp = true;
+      await call("POST", "/gated", token);
+      expect(warnings()).toBe(0);
+
+      _GLOBAL_SERVER_CONFIG.passkeyManagementRequiresStepUp = false;
+      await call("POST", "/gated", token);
+      await call("POST", "/gated", token);
+      expect(warnings()).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test("the guard can be switched off", async () => {
