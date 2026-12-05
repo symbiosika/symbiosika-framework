@@ -16,6 +16,11 @@ export type OAuthViewData = {
   logoUrl?: string;
   /** The original /oauth/authorize query string (without leading "?"). */
   authorizeQuery: string;
+  /**
+   * Whether to offer the password form. `false` when the server runs with
+   * `disablePasswordLogin`. Defaults to `true` for custom callers.
+   */
+  passwordLoginEnabled?: boolean;
 };
 
 export type ConsentViewData = OAuthViewData & {
@@ -117,13 +122,14 @@ const jsStr = (s: string) =>
 
 export const defaultLoginView = (d: OAuthViewData): string => {
   const q = jsStr(d.authorizeQuery);
+  const pw = d.passwordLoginEnabled !== false;
   const body = `
   <h1>Sign in</h1>
   <p>Continue to ${esc(d.appName)}. Enter your email to receive a login code.</p>
   <div id="step-email">
     <input id="email" type="email" placeholder="you@example.com" autocomplete="email"/>
     <button onclick="startLogin()">Send code</button>
-    <button class="secondary" onclick="togglePassword()">Use password instead</button>
+    ${pw ? `<button class="secondary" onclick="togglePassword()">Use password instead</button>` : ""}
     <p class="muted"><a href="#" onclick="usePasskey();return false">Use a passkey</a></p>
   </div>
   <div id="step-code" class="hidden">
@@ -132,16 +138,16 @@ export const defaultLoginView = (d: OAuthViewData): string => {
     <button onclick="verifyCode()">Continue</button>
     <p class="muted"><a href="#" onclick="backToEmail();return false">Use a different email</a></p>
   </div>
-  <div id="step-password" class="hidden">
+  ${pw ? `<div id="step-password" class="hidden">
     <input id="pw-email" type="email" placeholder="you@example.com" autocomplete="email"/>
     <input id="pw" type="password" placeholder="Password" autocomplete="current-password"/>
     <button onclick="passwordLogin()">Sign in</button>
     <button class="secondary" onclick="togglePassword()">Use email code instead</button>
-  </div>
+  </div>` : ""}
   <div class="err" id="err"></div>
   <script>
     var Q = "${q}";
-    function show(id){["step-email","step-code","step-password"].forEach(function(s){document.getElementById(s).classList.add("hidden")});document.getElementById(id).classList.remove("hidden");}
+    function show(id){["step-email","step-code","step-password"].forEach(function(s){var el=document.getElementById(s);if(el)el.classList.add("hidden")});document.getElementById(id).classList.remove("hidden");}
     function err(m){document.getElementById("err").textContent=m||"";}
     function cont(){ location.href = "/oauth/authorize?" + Q; }
     async function startLogin(){ err(""); var email=document.getElementById("email").value.trim(); if(!email)return err("Email required");

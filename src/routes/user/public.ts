@@ -53,6 +53,7 @@ import {
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { revokeSessionByToken } from "../../lib/auth/sessions";
 import { PreRegisterVerificationError } from "../../lib/auth/actions";
+import { isPasswordLoginEnabled } from "../../lib/auth/password-login";
 import { deleteCachedToken } from "../../lib/utils/redis-cache";
 
 /**
@@ -69,6 +70,15 @@ export type OAuthLoginError =
 const oauthLoginError = (error: OAuthLoginError) =>
   `${_GLOBAL_SERVER_CONFIG.loginUrl}?error=${error}`;
 
+/** 403 for every password flow while `disablePasswordLogin` is set. */
+const rejectIfPasswordLoginDisabled = () => {
+  if (!isPasswordLoginEnabled()) {
+    throw new HTTPException(403, {
+      message: "Password login is disabled on this server",
+    });
+  }
+};
+
 const isSecureContext = () =>
   _GLOBAL_SERVER_CONFIG.baseUrl.startsWith("https://");
 
@@ -79,6 +89,35 @@ export function definePublicUserRoutes(
   app: SymbiosikaFrameworkHonoApp,
   API_BASE_PATH: string
 ) {
+  /**
+   * Which login methods this server offers, so login pages can hide the
+   * password form when `disablePasswordLogin` is set.
+   */
+  app.get(
+    API_BASE_PATH + "/user/login-methods",
+    describeRoute({
+      tags: ["user"],
+      summary: "Get the login methods this server offers",
+      responses: {
+        200: {
+          description: "Successful response",
+          content: {
+            "application/json": {
+              schema: resolver(
+                v.object({
+                  password: v.boolean(),
+                })
+              ),
+            },
+          },
+        },
+      },
+    }),
+    async (c) => {
+      return c.json({ password: isPasswordLoginEnabled() });
+    }
+  );
+
   /**
    * Check if an invitation code is needed to register
    */
@@ -179,6 +218,7 @@ export function definePublicUserRoutes(
           setAuthCookies(c, r.token);
           return c.json({ ...r, redirectUrl: data.redirectUrl });
         } else {
+          rejectIfPasswordLoginDisabled();
           const r = await LocalAuth.login(
             data.email,
             data.password,
@@ -188,6 +228,7 @@ export function definePublicUserRoutes(
           return c.json({ ...r, redirectUrl: data.redirectUrl });
         }
       } catch (err) {
+        if (err instanceof HTTPException && err.status === 403) throw err;
         throw new HTTPException(401, { message: "Invalid login: " + err });
       }
     }
@@ -590,6 +631,7 @@ export function definePublicUserRoutes(
       })
     ),
     async (c) => {
+      rejectIfPasswordLoginDisabled();
       try {
         if (_GLOBAL_SERVER_CONFIG.authType !== "local") {
           throw new HTTPException(400, {
@@ -639,6 +681,7 @@ export function definePublicUserRoutes(
       })
     ),
     async (c) => {
+      rejectIfPasswordLoginDisabled();
       try {
         const { email } = c.req.valid("json");
         const { type } = c.req.valid("query");
@@ -675,6 +718,7 @@ export function definePublicUserRoutes(
       })
     ),
     async (c) => {
+      rejectIfPasswordLoginDisabled();
       try {
         const { token, password } = c.req.valid("json");
         const { userId } = await verifyPasswordResetToken(token);

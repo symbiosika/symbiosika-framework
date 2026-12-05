@@ -4,6 +4,7 @@
  * These routes are note protected by the RegEx PermissionChecker since the scope is only the user itself.
  */
 
+import { isPasswordLoginEnabled } from "../../lib/auth/password-login";
 import type { SymbiosikaFrameworkHonoApp } from "../../types";
 import { HTTPException } from "hono/http-exception";
 import {
@@ -522,6 +523,11 @@ export function defineSecuredUserRoutes(
       })
     ),
     async (c) => {
+      if (!isPasswordLoginEnabled()) {
+        throw new HTTPException(403, {
+          message: "Password login is disabled on this server",
+        });
+      }
       try {
         const userId = c.get("usersId");
         const user = await getUserById(userId);

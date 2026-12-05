@@ -105,7 +105,7 @@
             </form>
           </div>
 
-          <div class="mt-6 text-center">
+          <div id="password-login-link" class="mt-6 text-center">
             <a href="/password-login.html" class="text-sm" style="color: var(--p-surface-500);">
               Mit Passwort einloggen...
             </a>
@@ -153,6 +153,17 @@
     <div id="toast-container"></div>
 
     <script>
+      // Hide the password option when the server runs with disablePasswordLogin.
+      fetch('/api/v1/user/login-methods')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((m) => {
+          if (m && m.password === false) {
+            const el = document.getElementById('password-login-link');
+            if (el) el.classList.add('hidden');
+          }
+        })
+        .catch(() => {});
+
       function parseQueryString() {
         const params = new URLSearchParams(window.location.search);
         const token = params.get('token');

@@ -109,6 +109,12 @@ export interface ServerSpecificConfig {
   invitationAcceptRedirectUrl?: string;
 
   authType?: "local" | "auth0" | "hanko";
+  // Switch off the classic e-mail + password login completely. Login,
+  // registration with a password, forgot/reset password and changing the own
+  // password then answer 403, and the login pages hide the password option.
+  // Magic link, e-mail code, passkeys and social logins keep working.
+  // Default: false (password login enabled).
+  disablePasswordLogin?: boolean;
   jwtExpiresAfter?: number;
   // TTL for magic-link tokens (login, email verification, password reset),
   // in seconds. Default 900 (15m).
