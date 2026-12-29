@@ -1,4 +1,5 @@
 import pg from "pg";
+import { getPostgresRejectUnauthorized } from "./db-ssl";
 
 const POSTGRES_DB = process.env.POSTGRES_DB ?? "";
 const POSTGRES_USER = process.env.POSTGRES_USER ?? "";
@@ -9,6 +10,10 @@ const POSTGRE_CA_CERT = process.env.POSTGRE_CA_CERT ?? "";
 const POSTGRES_USE_SSL = !process.env.POSTGRES_USE_SSL
   ? true
   : process.env.POSTGRES_USE_SSL !== "false";
+
+const POSTGRES_SSL_REJECT_UNAUTHORIZED = POSTGRES_USE_SSL
+  ? getPostgresRejectUnauthorized()
+  : false;
 
 console.log("POSTGRES_USE_SSL is", POSTGRES_USE_SSL);
 
@@ -23,8 +28,10 @@ const createPool = () => {
     idleTimeoutMillis: 60000,
     ...(POSTGRES_USE_SSL && {
       ssl: {
-        rejectUnauthorized: false,
-        ca: POSTGRE_CA_CERT,
+        rejectUnauthorized: POSTGRES_SSL_REJECT_UNAUTHORIZED,
+        // An empty CA would replace the system trust store and make
+        // verification fail, so only pass it when one is configured.
+        ...(POSTGRE_CA_CERT && { ca: POSTGRE_CA_CERT }),
       },
     }),
     ...(POSTGRES_USE_SSL === false && {

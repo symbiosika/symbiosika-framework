@@ -1,34 +1,28 @@
+import { randomBytes } from "node:crypto";
+
 /**
- * Generates RSA key pair for JWT signing/verification
- * Uses Bun's native crypto capabilities
+ * Generates the secret for signing/verifying session JWTs.
+ *
+ * Session and access tokens are HS256 (HMAC-SHA256): `jsonwebtoken` signs with
+ * `JWT_PRIVATE_KEY` and verifies with `JWT_PUBLIC_KEY`, so both variables must
+ * hold the SAME secret. A random 64-byte secret is all HS256 needs; an RSA key
+ * pair (as generated here previously) was never used as RSA and only made the
+ * two variables differ, which breaks verification.
+ */
+export function generateJWTSecret(): string {
+  return randomBytes(64).toString("base64");
+}
+
+/**
+ * @deprecated Use `generateJWTSecret()`. Kept for backward compatibility:
+ * returns the same HS256 secret for both values.
  */
 export async function generateJWTKeys(): Promise<{
   privateKey: string;
   publicKey: string;
 }> {
-  const { subtle } = globalThis.crypto;
-
-  // Generate RSA key pair for JWT signing
-  const keyPair = await subtle.generateKey(
-    {
-      name: "RSASSA-PKCS1-v1_5",
-      modulusLength: 2048,
-      publicExponent: new Uint8Array([1, 0, 1]),
-      hash: "SHA-256",
-    },
-    true, // extractable
-    ["sign", "verify"]
-  );
-
-  // Export private key in PKCS#8 format
-  const privateKeyBuffer = await subtle.exportKey("pkcs8", keyPair.privateKey);
-  const privateKey = Buffer.from(privateKeyBuffer).toString("base64");
-
-  // Export public key in SPKI format
-  const publicKeyBuffer = await subtle.exportKey("spki", keyPair.publicKey);
-  const publicKey = Buffer.from(publicKeyBuffer).toString("base64");
-
-  return { privateKey, publicKey };
+  const secret = generateJWTSecret();
+  return { privateKey: secret, publicKey: secret };
 }
 
 /**
@@ -45,16 +39,15 @@ export async function ensureJWTKeys(): Promise<void> {
 
   if (!privateKey || !publicKey) {
     console.log("\n🔑 JWT Keys are missing from environment variables!");
-    console.log("Generating new RSA key pair...\n");
+    console.log("Generating new HS256 secret...\n");
 
-    const { privateKey: newPrivateKey, publicKey: newPublicKey } =
-      await generateJWTKeys();
+    const secret = generateJWTSecret();
 
     const { writeFile } = await import("node:fs/promises");
     const outPath = "./jwt-keys.generated.env";
     await writeFile(
       outPath,
-      `JWT_PRIVATE_KEY=${newPrivateKey}\nJWT_PUBLIC_KEY=${newPublicKey}\n`,
+      `JWT_PRIVATE_KEY=${secret}\nJWT_PUBLIC_KEY=${secret}\n`,
       { mode: 0o600 }
     );
 

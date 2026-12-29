@@ -22,7 +22,7 @@
 
 ## Integration mit bestehender Auth (Schritt 1+2)
 
-- Wiederverwendet: RSA-JWT (`JWT_PRIVATE_KEY`/`JWT_PUBLIC_KEY`, RS256), gehashte
+- Wiederverwendet: Session-JWT (HS256, `JWT_PRIVATE_KEY` = `JWT_PUBLIC_KEY` als gemeinsames Secret), gehashte
   Tokens (SHA-256 wie `api_tokens`), `validateScope`, `isTenantAdmin`,
   `smtpService`, Redis-Cache, **Session-System aus Schritt 2**.
 - **Kritisch:** OAuth-**Access-Tokens** tragen `oauth:true` und werden in

@@ -41,7 +41,7 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { generateAESSecrets } from "../src/lib/crypt/aes-generate";
-import { generateJWTKeys } from "../src/lib/utils/jwt-keys";
+import { generateJWTSecret } from "../src/lib/utils/jwt-keys";
 
 const envDefaultPath = "./.env.default";
 const envPath = "./.env";
@@ -431,13 +431,14 @@ async function init(): Promise<void> {
 
   // Generate secrets
   const aesSecrets = generateAESSecrets();
-  const jwtKeys = await generateJWTKeys();
+  // Session JWTs are HS256: both variables must hold the same secret.
+  const jwtSecret = generateJWTSecret();
 
   const allSecrets = {
     SECRETS_AES_KEY: aesSecrets.key,
     SECRETS_AES_IV: aesSecrets.iv,
-    JWT_PUBLIC_KEY: jwtKeys.publicKey,
-    JWT_PRIVATE_KEY: jwtKeys.publicKey, // jwtKeys.privateKey,
+    JWT_PUBLIC_KEY: jwtSecret,
+    JWT_PRIVATE_KEY: jwtSecret,
   };
 
   // Update .env file

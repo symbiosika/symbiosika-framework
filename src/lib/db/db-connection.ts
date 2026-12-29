@@ -1,6 +1,7 @@
 import { getDbSchema, type DatabaseSchema } from "./db-schema";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
+import { getPostgresRejectUnauthorized } from "./db-ssl";
 
 /*
 // Use BunSQL native client. Try this later.
@@ -22,6 +23,9 @@ const POSTGRES_CA = process.env.POSTGRES_CA?.trim() || undefined;
 const useSSL = !!POSTGRES_CA;
 const POSTGRES_CHECK_IDENTITY =
   process.env.POSTGRES_CHECK_IDENTITY?.trim().toLowerCase() === "true";
+const POSTGRES_SSL_REJECT_UNAUTHORIZED = useSSL
+  ? getPostgresRejectUnauthorized()
+  : false;
 const POSTGRES_CONNECTION_POOL_SIZE = process.env.POSTGRES_CONNECTION_POOL_SIZE
   ? parseInt(process.env.POSTGRES_CONNECTION_POOL_SIZE)
   : undefined;
@@ -29,7 +33,7 @@ const POSTGRES_CONNECTION_POOL_SIZE = process.env.POSTGRES_CONNECTION_POOL_SIZE
 console.log(
   "POSTGRES SSL is",
   useSSL
-    ? `enabled (CA provided, identity check: ${POSTGRES_CHECK_IDENTITY})`
+    ? `enabled (CA provided, certificate verification: ${POSTGRES_SSL_REJECT_UNAUTHORIZED}, identity check: ${POSTGRES_CHECK_IDENTITY})`
     : "disabled"
 );
 
@@ -49,7 +53,7 @@ let dbClient = postgres(
     }),
     ...(useSSL && {
       ssl: {
-        rejectUnauthorized: false,
+        rejectUnauthorized: POSTGRES_SSL_REJECT_UNAUTHORIZED,
         ca: POSTGRES_CA,
         ...(!POSTGRES_CHECK_IDENTITY && {
           checkServerIdentity: () => undefined,
