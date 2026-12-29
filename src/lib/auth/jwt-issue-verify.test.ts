@@ -63,6 +63,16 @@ const call = (headers: Record<string, string>) =>
   app.request("/check", { headers });
 const bearer = (token: string) => call({ Authorization: `Bearer ${token}` });
 
+type CheckBody = {
+  usersId?: string;
+  usersEmail?: string;
+  sessionId?: string;
+  scopes?: string[];
+  error?: string;
+};
+const json = async (res: Response): Promise<CheckBody> =>
+  (await res.json()) as CheckBody;
+
 let sessionValid = true;
 let sessionSpy: ReturnType<typeof spyOn>;
 let previousAuthType: typeof _GLOBAL_SERVER_CONFIG.authType;
@@ -120,7 +130,7 @@ describe("JWT validation (checkToken)", () => {
     const { token } = await generateJwt(USER, 60, { sid: "sid-ok" });
     const res = await bearer(token);
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await json(res);
     expect(body.usersId).toBe(USER.id);
     expect(body.usersEmail).toBe(USER.email);
     expect(body.sessionId).toBe("sid-ok");
@@ -131,7 +141,7 @@ describe("JWT validation (checkToken)", () => {
     const { token } = await generateJwt(USER, 60, { sid: "sid-cookie" });
     const res = await call({ Cookie: `jwt=${token}` });
     expect(res.status).toBe(200);
-    expect((await res.json()).usersId).toBe(USER.id);
+    expect((await json(res)).usersId).toBe(USER.id);
   });
 
   test("rejects a token whose session was revoked", async () => {
@@ -143,14 +153,14 @@ describe("JWT validation (checkToken)", () => {
     sessionValid = false;
     const res = await bearer(token);
     expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("Session is no longer valid");
+    expect((await json(res)).error).toBe("Session is no longer valid");
   });
 
   test("rejects a session token without sid", async () => {
     const { token } = await generateJwt(USER, 60);
     const res = await bearer(token);
     expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("Session is no longer valid");
+    expect((await json(res)).error).toBe("Session is no longer valid");
   });
 
   test("accepts a service token without session check", async () => {
@@ -161,7 +171,7 @@ describe("JWT validation (checkToken)", () => {
     sessionValid = false;
     const res = await bearer(token);
     expect(res.status).toBe(200);
-    expect((await res.json()).scopes).toEqual(["read"]);
+    expect((await json(res)).scopes).toEqual(["read"]);
   });
 
   test("rejects an expired token", async () => {
@@ -176,7 +186,7 @@ describe("JWT validation (checkToken)", () => {
     );
     const res = await bearer(token);
     expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("jwt expired");
+    expect((await json(res)).error).toBe("jwt expired");
   });
 
   test("rejects a token signed with another secret", async () => {
@@ -186,7 +196,7 @@ describe("JWT validation (checkToken)", () => {
     );
     const res = await bearer(token);
     expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("invalid signature");
+    expect((await json(res)).error).toBe("invalid signature");
   });
 
   test("rejects a token with a tampered payload", async () => {
@@ -224,13 +234,13 @@ describe("JWT validation (checkToken)", () => {
     const token = jwtlib.sign({ sub: USER.id, sid: "sid-m" }, SECRET);
     const res = await bearer(token);
     expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("Invalid token");
+    expect((await json(res)).error).toBe("Invalid token");
   });
 
   test("rejects a request without any token", async () => {
     const res = await call({});
     expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("Invalid token");
+    expect((await json(res)).error).toBe("Invalid token");
   });
 });
 
