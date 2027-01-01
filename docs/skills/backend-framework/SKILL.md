@@ -28,6 +28,8 @@ defineServer({
   // Auth
   authType: "local" | "auth0" | "hanko",
   jwtExpiresAfter: string,    // e.g. "30d"
+  disablePasswordLogin: boolean,
+  restrictRegistrationToDomains: boolean | string[], // who may register: ["example.com"], or true = active rows of base_registration_domains
   loginUrl: string,
   magicLoginVerifyUrl: string,
   verifyEmailUrl: string,

@@ -38,6 +38,7 @@ import { normalizeEmail } from "../utils/email";
 import log from "../log";
 import {
   postEmailChangeActions,
+  isEmailDomainAllowed,
   preEmailChangeVerifications,
 } from "./actions";
 
@@ -202,6 +203,9 @@ export const requestEmailChange = async (
   // request row and the mail: an address the app would refuse anyway must not
   // receive a confirmation link. The message is written for the user, so it is
   // thrown unchanged (the routes turn it into a 400 with that text).
+  if (!(await isEmailDomainAllowed(newEmail))) {
+    throw new Error("This email address cannot be used");
+  }
   for (const verification of preEmailChangeVerifications) {
     const result = await verification({
       userId,
