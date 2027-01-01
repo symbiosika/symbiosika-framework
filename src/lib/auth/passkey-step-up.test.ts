@@ -112,13 +112,17 @@ class SoftAuthenticator {
     challenge: string,
     opts: { userVerified?: boolean; origin?: string } = {}
   ) {
-    const clientDataJSON = new TextEncoder().encode(
-      JSON.stringify({
-        type: "webauthn.get",
-        challenge,
-        origin: opts.origin ?? ORIGIN,
-        crossOrigin: false,
-      })
+    // Copy into a plain ArrayBuffer-backed array (strict consumers type
+    // TextEncoder output as Uint8Array<ArrayBufferLike>).
+    const clientDataJSON = new Uint8Array(
+      new TextEncoder().encode(
+        JSON.stringify({
+          type: "webauthn.get",
+          challenge,
+          origin: opts.origin ?? ORIGIN,
+          crossOrigin: false,
+        })
+      )
     );
     this.counter += 1;
     const flags = 0x01 | (opts.userVerified === false ? 0 : 0x04); // UP | UV
