@@ -167,14 +167,18 @@ log in, so registering somebody else's address does not grant access.
 #### Only these domains may register
 
 By default the table only waives the invitation code: while no code is active,
-everybody can register. To make a cleared domain the condition for an account:
+everybody can register. To limit accounts to certain domains, name them:
 
 ```ts
 defineServer({
   // ...
-  restrictRegistrationToDomains: true,
+  restrictRegistrationToDomains: ["example.com"],
 });
 ```
+
+With `true` instead of a list, the active rows of `registration_domains` are the
+limit. Use that when domains change at runtime or belong to a tenant. A list in
+the config does not look at the table, and does not waive invitation codes.
 
 - It applies to every sign-up path (password, magic link, social login, hanko)
   and is checked before the account is created. Magic link and password
@@ -184,12 +188,7 @@ defineServer({
 - There are no exceptions: an invitation code or a pending tenant invitation does
   not help an address of another domain.
 - Existing accounts keep working, also after their domain was removed.
-- With an empty table nobody can register, so fill it with a migration of the app:
-
-```sql
-INSERT INTO "base_registration_domains" ("domain") VALUES ('example.com')
-ON CONFLICT ("domain") DO NOTHING;
-```
+- With an empty list or table nobody can register.
 
 ### Social sign-up with a required invitation code
 

@@ -34,7 +34,7 @@ import {
 import { definePublicUserRoutes } from "../../routes/user/public";
 import { createTenant } from "./tenants";
 
-/** `restrictRegistrationToDomains`: a cleared domain becomes the condition. */
+/** `restrictRegistrationToDomains`: only certain domains may register. */
 const app: SymbiosikaFrameworkHonoApp = new Hono();
 
 const DOMAIN = "restrict-test.example";
@@ -108,16 +108,23 @@ describe("restrictRegistrationToDomains", () => {
     expect((await magicLink(FOREIGN)).status).toBe(200);
   });
 
-  test("is read from defineServer's config, and only `true` counts", () => {
+  test("is read from defineServer's config", () => {
     const snapshot = { ..._GLOBAL_SERVER_CONFIG };
     try {
-      setGlobalServerConfig({
-        appName: "test",
-        restrictRegistrationToDomains: true,
-      } as any);
-      expect(_GLOBAL_SERVER_CONFIG.restrictRegistrationToDomains).toBe(true);
-      setGlobalServerConfig({ appName: "test" } as any);
-      expect(_GLOBAL_SERVER_CONFIG.restrictRegistrationToDomains).toBe(false);
+      for (const [given, expected] of [
+        [true, true],
+        [undefined, false],
+        [[" @Example.COM", "b.example"], ["example.com", "b.example"]],
+        [[], []],
+      ]) {
+        setGlobalServerConfig({
+          appName: "test",
+          restrictRegistrationToDomains: given,
+        } as any);
+        expect(_GLOBAL_SERVER_CONFIG.restrictRegistrationToDomains).toEqual(
+          expected as any
+        );
+      }
     } finally {
       Object.assign(_GLOBAL_SERVER_CONFIG, snapshot);
     }
@@ -143,6 +150,19 @@ describe("restrictRegistrationToDomains", () => {
       }
       expect(await exists(email)).toBe(false);
     }
+  });
+
+  test("a list replaces the table", async () => {
+    _GLOBAL_SERVER_CONFIG.restrictRegistrationToDomains = [
+      "restrict-foreign.example",
+    ];
+    expect((await magicLink(FOREIGN.toUpperCase())).status).toBe(200);
+    for (const email of [ALLOWED, "user@sub.restrict-foreign.example"]) {
+      expect((await magicLink(email)).status).toBe(403);
+      expect(await exists(email)).toBe(false);
+    }
+    _GLOBAL_SERVER_CONFIG.restrictRegistrationToDomains = [];
+    expect((await magicLink(ALLOWED_2)).status).toBe(403);
   });
 
   test("neither a code nor an invitation makes an exception", async () => {
