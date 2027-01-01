@@ -50,7 +50,10 @@ import {
   passkeyAuthenticationOptions,
   passkeyAuthenticationVerify,
 } from "./passkeys";
-import { requirePasskeyStepUp } from "./session-auth";
+import {
+  requirePasskeyStepUp,
+  resetPasskeyManagementWarningForTests,
+} from "./session-auth";
 import { isSessionValid } from "./sessions";
 import log from "../log";
 
@@ -685,6 +688,7 @@ describe("passkey management", () => {
   });
 
   test("a passkey gate warns once while management is unprotected", async () => {
+    resetPasskeyManagementWarningForTests();
     const spy = spyOn(log, "info");
     try {
       const token = await passwordLogin(withPasskey);

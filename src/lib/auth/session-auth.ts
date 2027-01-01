@@ -272,6 +272,14 @@ export const assertPrivilegedTenantActionStepUp = async (
 let unprotectedManagementWarned = false;
 
 /**
+ * Tests only: forget that the warning below was already logged. The flag is
+ * per process, so in a large test run another suite may have triggered it.
+ */
+export const resetPasskeyManagementWarningForTests = () => {
+  unprotectedManagementWarned = false;
+};
+
+/**
  * A passkey gate is only as strong as the way passkeys get enrolled. Checked
  * on use (not at route definition, which may run before `defineServer()` has
  * applied the config) and logged once per process.
