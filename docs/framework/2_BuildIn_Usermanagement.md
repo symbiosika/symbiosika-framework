@@ -483,6 +483,28 @@ passkey of an account can always be added without step-up — so an account
 without a passkey is only as strong as its other login methods. If a user loses
 all their passkeys, an admin has to remove the stale ones.
 
+To protect only some users — e.g. admins — and leave everyone else free to
+manage their passkeys, pass a predicate instead of `true`:
+
+```ts
+defineServer({
+  passkeyManagementRequiresStepUp: async (c, userId) => isStaff(userId),
+});
+```
+
+**Privileged tenant actions** (`privilegedTenantActionsRequireStepUp`, default
+`false`): when on, these framework routes need a passkey step-up from the last
+5 minutes — inviting or adding a member with role `admin`/`owner`
+(`POST /tenant/:tenantId/invite`, `POST /tenant/:tenantId/members`), any role
+change (`PUT /tenant/:tenantId/members/:memberId` with `role`) and deleting the
+tenant (`DELETE /tenant/:tenantId`). Inviting plain members and changing only
+`knowledgeAccess` stay free.
+
+For own critical routes use `requirePasskeyStepUp({ maxAgeSeconds:
+CRITICAL_ACTION_STEP_UP_MAX_AGE_SECONDS })`, or — when only some request bodies
+are critical — `await assertPasskeyStepUp(c)` inside the handler (both from
+`@framework/middlewares`).
+
 ---
 
 ### Changing the email address

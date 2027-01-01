@@ -1,5 +1,6 @@
 import type {
   EmailTemplateFunction,
+  PasskeyManagementStepUpPredicate,
   ServerSpecificConfig,
   WhatsAppIncomingWebhookHandler,
 } from "../types";
@@ -29,7 +30,10 @@ export const _GLOBAL_SERVER_CONFIG = {
   allowedOrigins: <string[]>[],
   authType: <"local" | "auth0" | "hanko">"local",
   disablePasswordLogin: false,
-  passkeyManagementRequiresStepUp: false,
+  passkeyManagementRequiresStepUp: <boolean | PasskeyManagementStepUpPredicate>(
+    false
+  ),
+  privilegedTenantActionsRequireStepUp: false,
   loginUrl: "/login.html",
   magicLoginVerifyUrl: "/magic-login-verify.html",
   verifyEmailUrl: "/verify-email.html",
@@ -127,7 +131,11 @@ export const setGlobalServerConfig = (config: ServerSpecificConfig) => {
   _GLOBAL_SERVER_CONFIG.disablePasswordLogin =
     config.disablePasswordLogin === true;
   _GLOBAL_SERVER_CONFIG.passkeyManagementRequiresStepUp =
-    config.passkeyManagementRequiresStepUp === true;
+    typeof config.passkeyManagementRequiresStepUp === "function"
+      ? config.passkeyManagementRequiresStepUp
+      : config.passkeyManagementRequiresStepUp === true;
+  _GLOBAL_SERVER_CONFIG.privilegedTenantActionsRequireStepUp =
+    config.privilegedTenantActionsRequireStepUp === true;
 
   if (config.jwtExpiresAfter) {
     _GLOBAL_SERVER_CONFIG.jwtExpiresAfter = config.jwtExpiresAfter;

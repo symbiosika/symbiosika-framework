@@ -161,7 +161,9 @@ Available scopes: `"user:read"`, `"tenants:write"`, `"knowledge:read"`, `"files:
 - Pass the method when creating sessions in custom login code: `generateUserSessionJwt(user, exp, claims, { auth: { authMethod: "..." } })` / `createJwtSessionForUserId(userId, { authMethod })` — omitted → "unknown" (never passes a step-up)
 - `requirePasskeyStepUp({ maxAgeSeconds })` (from `@framework/middlewares`, after the auth middleware) - 403 `{ error: "step_up_required" }` unless the session has a user-verified passkey assertion within maxAge (default 600s, or `"session"`); never passes for API/external tokens or impersonation
 - Step-up: `POST /user/passkey/step-up/options` + `/verify` (UV required, challenge bound to the session)
-- `passkeyManagementRequiresStepUp` (default false — set true whenever passkey gates are used; the gate logs a warning otherwise): adding a further passkey or deleting one needs a step-up ≤ 5 min; the first passkey is free
+- `passkeyManagementRequiresStepUp` (default false — set true or a per-user predicate `(c, userId) => boolean` whenever passkey gates are used; the gate logs a warning otherwise): adding a further passkey or deleting one needs a step-up ≤ 5 min; the first passkey is free
+- `privilegedTenantActionsRequireStepUp` (default false): granting admin/owner (invite/add), any member role change and tenant deletion need a step-up ≤ 5 min
+- `assertPasskeyStepUp(c, { maxAgeSeconds })` - in-handler variant (throws the same 403); `CRITICAL_ACTION_STEP_UP_MAX_AGE_SECONDS` = 300
 
 ### API Tokens
 - Created per user, scoped to tenant

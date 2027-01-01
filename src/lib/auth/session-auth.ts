@@ -213,7 +213,71 @@ export const stepUpRequiredException = (
     ),
   });
 
+/**
+ * Freshness for critical one-off actions (passkey management, granting admin
+ * roles): the proof must be from the last 5 minutes.
+ */
+export const CRITICAL_ACTION_STEP_UP_MAX_AGE_SECONDS = 5 * 60;
+
+/**
+ * Throw the 403 `step_up_required` unless the current session carries a fresh
+ * enough passkey proof. For checks inside a handler, e.g. when only some
+ * request bodies are critical. Defaults to the critical-action window.
+ */
+export const assertPasskeyStepUp = async (
+  c: Context,
+  options: PasskeyStepUpOptions = {
+    maxAgeSeconds: CRITICAL_ACTION_STEP_UP_MAX_AGE_SECONDS,
+  }
+): Promise<void> => {
+  const maxAgeSeconds =
+    options.maxAgeSeconds ?? DEFAULT_PASSKEY_STEP_UP_MAX_AGE_SECONDS;
+  const status = await checkPasskeyStepUp(c, { maxAgeSeconds });
+  if (!status.ok) {
+    throw stepUpRequiredException(status.reason, maxAgeSeconds);
+  }
+};
+
+/**
+ * Does passkey management (adding a further passkey, deleting one) need a
+ * step-up for this user? Resolves `passkeyManagementRequiresStepUp`, which is
+ * either a boolean or a per-user predicate.
+ */
+export const isPasskeyManagementProtectedFor = async (
+  c: Context,
+  userId: string
+): Promise<boolean> => {
+  const rule = _GLOBAL_SERVER_CONFIG.passkeyManagementRequiresStepUp;
+  if (typeof rule === "function") {
+    return (await rule(c, userId)) === true;
+  }
+  return rule === true;
+};
+
+/**
+ * Guard for privileged tenant actions (granting admin/owner, changing roles,
+ * deleting the tenant) when `privilegedTenantActionsRequireStepUp` is on.
+ * Call it in the handler before the action, outside any try/catch that would
+ * swallow the 403.
+ */
+export const assertPrivilegedTenantActionStepUp = async (
+  c: Context
+): Promise<void> => {
+  if (!_GLOBAL_SERVER_CONFIG.privilegedTenantActionsRequireStepUp) return;
+  await assertPasskeyStepUp(c, {
+    maxAgeSeconds: CRITICAL_ACTION_STEP_UP_MAX_AGE_SECONDS,
+  });
+};
+
 let unprotectedManagementWarned = false;
+
+/**
+ * Tests only: forget that the warning below was already logged. The flag is
+ * per process, so in a large test run another suite may have triggered it.
+ */
+export const resetPasskeyManagementWarningForTests = () => {
+  unprotectedManagementWarned = false;
+};
 
 /**
  * A passkey gate is only as strong as the way passkeys get enrolled. Checked
