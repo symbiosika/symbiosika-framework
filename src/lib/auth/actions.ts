@@ -5,6 +5,8 @@ import type {
   CustomPreEmailChangeVerification,
   CustomPreRegisterVerification,
 } from "../../types";
+import { _GLOBAL_SERVER_CONFIG } from "../../store";
+import { getRegistrationDomainForEmail } from "../usermanagement/invitations";
 
 /**
  * Pre-register custom verification
@@ -37,16 +39,28 @@ export class PreRegisterVerificationError extends Error {
 const DEFAULT_REFUSAL_REASON = "Registration is not allowed for this address";
 
 /**
- * Run all registered pre-register verifications for a new account. Every
+ * Does `restrictRegistrationToDomains` allow an account with this address?
+ * Always true while the option is off.
+ */
+export const isEmailDomainAllowed = async (email: string): Promise<boolean> =>
+  !_GLOBAL_SERVER_CONFIG.restrictRegistrationToDomains ||
+  (await getRegistrationDomainForEmail(email)) !== null;
+
+/**
+ * Check `restrictRegistrationToDomains`, then run all registered pre-register
+ * verifications for a new account. Every
  * sign-up path (password, magic link, social login, hanko) calls this BEFORE
  * the user row is written, so a refused address never gets an account and no
- * post-register action runs for it. Without registered verifications this is
- * a no-op.
+ * post-register action runs for it. Without the option and
+ * without registered verifications this is a no-op.
  */
 export const runPreRegisterVerifications = async (
   email: string,
   meta: any
 ): Promise<void> => {
+  if (!(await isEmailDomainAllowed(email))) {
+    throw new PreRegisterVerificationError(DEFAULT_REFUSAL_REASON);
+  }
   for (const verification of preRegisterCustomVerifications) {
     const r = await verification(email, meta);
     if (!r.success) {

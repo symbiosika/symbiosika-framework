@@ -30,6 +30,7 @@ export const _GLOBAL_SERVER_CONFIG = {
   allowedOrigins: <string[]>[],
   authType: <"local" | "auth0" | "hanko">"local",
   disablePasswordLogin: false,
+  restrictRegistrationToDomains: false,
   passkeyManagementRequiresStepUp: <boolean | PasskeyManagementStepUpPredicate>(
     false
   ),
@@ -130,6 +131,8 @@ export const setGlobalServerConfig = (config: ServerSpecificConfig) => {
   _GLOBAL_SERVER_CONFIG.authType = config.authType ?? "local";
   _GLOBAL_SERVER_CONFIG.disablePasswordLogin =
     config.disablePasswordLogin === true;
+  _GLOBAL_SERVER_CONFIG.restrictRegistrationToDomains =
+    config.restrictRegistrationToDomains === true;
   _GLOBAL_SERVER_CONFIG.passkeyManagementRequiresStepUp =
     typeof config.passkeyManagementRequiresStepUp === "function"
       ? config.passkeyManagementRequiresStepUp

@@ -125,6 +125,12 @@ export interface ServerSpecificConfig {
   // Magic link, e-mail code, passkeys and social logins keep working.
   // Default: false (password login enabled).
   disablePasswordLogin?: boolean;
+  // Only addresses of an active domain in `registration_domains` may register,
+  // on every sign-up path, and accounts can only change to such an address.
+  // Neither an invitation code nor a tenant invitation makes an exception.
+  // Existing accounts keep working. With an empty table nobody can register.
+  // Default: false (the table only waives the invitation code).
+  restrictRegistrationToDomains?: boolean;
   // Adding a further passkey (when the user already has one) and deleting a
   // passkey require a fresh passkey step-up. Turn this on as soon as the app
   // uses `requirePasskeyStepUp`: without it, anyone holding a

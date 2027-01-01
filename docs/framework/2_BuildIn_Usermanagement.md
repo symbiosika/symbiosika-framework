@@ -164,6 +164,33 @@ Inactive rows (`is_active = false`) are ignored. Existing accounts are not
 touched. Password sign-ups still have to verify their address before they can
 log in, so registering somebody else's address does not grant access.
 
+#### Only these domains may register
+
+By default the table only waives the invitation code: while no code is active,
+everybody can register. To make a cleared domain the condition for an account:
+
+```ts
+defineServer({
+  // ...
+  restrictRegistrationToDomains: true,
+});
+```
+
+- It applies to every sign-up path (password, magic link, social login, hanko)
+  and is checked before the account is created. Magic link and password
+  registration refuse the address, a social login ends with
+  `?error=registration_not_allowed`.
+- Accounts cannot change their address to another domain either.
+- There are no exceptions: an invitation code or a pending tenant invitation does
+  not help an address of another domain.
+- Existing accounts keep working, also after their domain was removed.
+- With an empty table nobody can register, so fill it with a migration of the app:
+
+```sql
+INSERT INTO "base_registration_domains" ("domain") VALUES ('example.com')
+ON CONFLICT ("domain") DO NOTHING;
+```
+
 ### Social sign-up with a required invitation code
 
 A verified Microsoft / Google / GitHub identity proves *who* somebody is, not that they
