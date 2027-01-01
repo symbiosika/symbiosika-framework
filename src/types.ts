@@ -1,4 +1,4 @@
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import type { BlankSchema } from "hono/types";
 import type { PermissionDefinitionPerTable } from "./lib/types/permission-checker";
 import type { JobHandlerRegister } from "./lib/jobs";
@@ -32,6 +32,16 @@ export type TokenActor = {
   id: string;
   email: string;
 };
+
+/**
+ * Decides per request whether passkey management (adding a further passkey,
+ * deleting one) needs a step-up for this user. See
+ * `passkeyManagementRequiresStepUp`.
+ */
+export type PasskeyManagementStepUpPredicate = (
+  c: Context,
+  userId: string
+) => boolean | Promise<boolean>;
 
 export type SFContextVariables = {
   usersId: string;
@@ -119,8 +129,14 @@ export interface ServerSpecificConfig {
   // passkey require a fresh passkey step-up. Turn this on as soon as the app
   // uses `requirePasskeyStepUp`: without it, anyone holding a
   // password/magic-link session can enrol their own passkey and pass every
-  // passkey gate. Default: false (backwards compatible).
-  passkeyManagementRequiresStepUp?: boolean;
+  // passkey gate. A function limits the rule to some users (e.g. only admins,
+  // so regular users can always manage their passkeys freely).
+  // Default: false (backwards compatible).
+  passkeyManagementRequiresStepUp?: boolean | PasskeyManagementStepUpPredicate;
+  // Privileged tenant actions need a fresh passkey step-up: granting the
+  // admin/owner role (invite or add with that role), changing a member's role
+  // and deleting the tenant. Default: false (backwards compatible).
+  privilegedTenantActionsRequireStepUp?: boolean;
   jwtExpiresAfter?: number;
   // TTL for magic-link tokens (login, email verification, password reset),
   // in seconds. Default 900 (15m).

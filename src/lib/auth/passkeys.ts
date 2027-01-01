@@ -19,9 +19,10 @@ import { createJwtSessionForUserId } from "./index";
 import { getUserById } from "../usermanagement/user";
 import { normalizeEmail } from "../utils/email";
 import {
-  checkPasskeyStepUp,
+  assertPasskeyStepUp,
+  CRITICAL_ACTION_STEP_UP_MAX_AGE_SECONDS,
+  isPasskeyManagementProtectedFor,
   markSessionPasskeyVerified,
-  stepUpRequiredException,
 } from "./session-auth";
 
 const CHALLENGE_TYPE_REGISTRATION = "registration" as const;
@@ -29,7 +30,8 @@ const CHALLENGE_TYPE_AUTHENTICATION = "authentication" as const;
 const CHALLENGE_TYPE_STEP_UP = "step_up" as const;
 
 /** Freshness a passkey step-up needs before adding/deleting passkeys. */
-export const PASSKEY_MANAGEMENT_STEP_UP_MAX_AGE_SECONDS = 5 * 60;
+export const PASSKEY_MANAGEMENT_STEP_UP_MAX_AGE_SECONDS =
+  CRITICAL_ACTION_STEP_UP_MAX_AGE_SECONDS;
 
 export type PasskeyConfig = {
   rpID: string;
@@ -554,7 +556,7 @@ export async function assertPasskeyManagementAllowed(
   userId: string,
   action: "add" | "delete"
 ): Promise<void> {
-  if (!_GLOBAL_SERVER_CONFIG.passkeyManagementRequiresStepUp) {
+  if (!(await isPasskeyManagementProtectedFor(c, userId))) {
     return;
   }
   if (action === "add") {
@@ -567,11 +569,9 @@ export async function assertPasskeyManagementAllowed(
       return;
     }
   }
-  const maxAgeSeconds = PASSKEY_MANAGEMENT_STEP_UP_MAX_AGE_SECONDS;
-  const status = await checkPasskeyStepUp(c, { maxAgeSeconds });
-  if (!status.ok) {
-    throw stepUpRequiredException(status.reason, maxAgeSeconds);
-  }
+  await assertPasskeyStepUp(c, {
+    maxAgeSeconds: PASSKEY_MANAGEMENT_STEP_UP_MAX_AGE_SECONDS,
+  });
 }
 
 export async function listPasskeysForUser(userId: string) {

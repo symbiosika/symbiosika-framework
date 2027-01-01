@@ -19,6 +19,8 @@ export { validateScope } from "../lib/utils/validate-scope";
 export {
   requirePasskeyStepUp,
   checkPasskeyStepUp,
+  assertPasskeyStepUp,
+  CRITICAL_ACTION_STEP_UP_MAX_AGE_SECONDS,
   getRequestSessionAuthContext,
   DEFAULT_PASSKEY_STEP_UP_MAX_AGE_SECONDS,
   STEP_UP_REQUIRED_ERROR,

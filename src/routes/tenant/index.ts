@@ -36,6 +36,7 @@ import { createTenantInvitation } from "../../lib/usermanagement/invitations";
 import type { MiddlewareHandler } from "hono";
 import { validateScope } from "../../lib/utils/validate-scope";
 import { _GLOBAL_SERVER_CONFIG } from "../../store";
+import { assertPrivilegedTenantActionStepUp } from "../../lib/auth/session-auth";
 
 /**
  * Middleware to check if user is a member of the tenant
@@ -296,6 +297,7 @@ export default function defineTenantRoutes(
     validator("param", v.object({ tenantId: v.string() })),
     isTenantAdmin, // check if user is admin or owner of the tenant
     async (c) => {
+      await assertPrivilegedTenantActionStepUp(c);
       try {
         const { tenantId } = c.req.valid("param");
         await deleteTenant(tenantId);
@@ -342,6 +344,10 @@ export default function defineTenantRoutes(
     ),
     isTenantAdmin, // check if user is admin or owner of the tenant
     async (c) => {
+      // Inviting someone as admin/owner grants the highest rights.
+      if ((c.req.valid("json").role ?? "member") !== "member") {
+        await assertPrivilegedTenantActionStepUp(c);
+      }
       try {
         const { tenantId } = c.req.valid("param");
         const { email, role = "member", sendMail = true } = c.req.valid("json");
@@ -400,6 +406,9 @@ export default function defineTenantRoutes(
     ),
     isTenantAdmin, // check if user is admin or owner of the tenant
     async (c) => {
+      if ((c.req.valid("json").role ?? "member") !== "member") {
+        await assertPrivilegedTenantActionStepUp(c);
+      }
       try {
         const { tenantId } = c.req.valid("param");
         const { userId, role = "member", knowledgeAccess } =
@@ -464,6 +473,11 @@ export default function defineTenantRoutes(
     ),
     isTenantAdmin, // check if user is admin or owner of the tenant
     async (c) => {
+      // Any role change: promoting grants admin rights, demoting can lock the
+      // real admins out.
+      if (c.req.valid("json").role !== undefined) {
+        await assertPrivilegedTenantActionStepUp(c);
+      }
       try {
         const { tenantId, memberId } = c.req.valid("param");
         const { role, knowledgeAccess } = c.req.valid("json");

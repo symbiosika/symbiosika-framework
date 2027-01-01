@@ -16,7 +16,7 @@ import {
 } from "bun:test";
 import crypto from "node:crypto";
 import { Hono } from "hono";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import jwtlib from "jsonwebtoken";
 import { isoBase64URL, isoCBOR } from "@simplewebauthn/server/helpers";
 import type {
@@ -26,15 +26,24 @@ import type {
 import {
   initTests,
   TEST_ADMIN_USER,
+  TEST_ORG1_USER_1,
   TEST_ORG1_USER_2,
   TEST_ORG1_USER_3,
+  TEST_ORGANISATION_1,
   TEST_PASSWORD,
 } from "../../test/init.test";
 import { _GLOBAL_SERVER_CONFIG } from "../../store";
 import { getDb } from "../db/db-connection";
-import { sessions, users, webauthnCredentials } from "../db/db-schema";
+import {
+  sessions,
+  tenantInvitations,
+  tenantMembers,
+  users,
+  webauthnCredentials,
+} from "../db/db-schema";
 import { authAndSetUsersInfo } from "../utils/hono-middlewares";
 import { defineSecuredUserRoutes } from "../../routes/user/protected";
+import defineTenantRoutes from "../../routes/tenant";
 import { generateJwt, generateUserSessionJwt, LocalAuth } from "./index";
 import { createImpersonationSession } from "./impersonation";
 import {
@@ -145,6 +154,7 @@ const app: SymbiosikaFrameworkHonoApp = new Hono<{
   Variables: SFContextVariables;
 }>();
 defineSecuredUserRoutes(app, "/api");
+defineTenantRoutes(app, "/api");
 app.post(
   "/gated",
   authAndSetUsersInfo,
@@ -252,6 +262,8 @@ const saved = {
   disablePasswordLogin: _GLOBAL_SERVER_CONFIG.disablePasswordLogin,
   passkeyManagementRequiresStepUp:
     _GLOBAL_SERVER_CONFIG.passkeyManagementRequiresStepUp,
+  privilegedTenantActionsRequireStepUp:
+    _GLOBAL_SERVER_CONFIG.privilegedTenantActionsRequireStepUp,
 };
 
 const clearPasskeys = () =>
@@ -690,6 +702,26 @@ describe("passkey management", () => {
     }
   });
 
+  test("a predicate limits the guard to some users", async () => {
+    const token = await passwordLogin(withPasskey);
+    const options = () =>
+      call("POST", "/api/user/passkey/registration/options", token, {});
+
+    // Not protected for this user: managing passkeys needs no step-up.
+    _GLOBAL_SERVER_CONFIG.passkeyManagementRequiresStepUp = (_c, userId) =>
+      userId !== withPasskey.id;
+    expect((await options()).status).toBe(200);
+
+    // Protected (async predicate): step-up required.
+    _GLOBAL_SERVER_CONFIG.passkeyManagementRequiresStepUp = async (
+      _c,
+      userId
+    ) => userId === withPasskey.id;
+    const blocked = await options();
+    expect(blocked.status).toBe(403);
+    expect(blocked.json.error).toBe("step_up_required");
+  });
+
   test("the guard can be switched off", async () => {
     _GLOBAL_SERVER_CONFIG.passkeyManagementRequiresStepUp = false;
     const token = await passwordLogin(withPasskey);
@@ -700,5 +732,131 @@ describe("passkey management", () => {
       {}
     );
     expect(r.status).toBe(200);
+  });
+});
+
+describe("privileged tenant actions", () => {
+  // USER_1 is owner of ORGANISATION_1; USER_3 a plain member there.
+  const owner = TEST_ORG1_USER_1;
+  const ownerKey = new SoftAuthenticator();
+  const tenant = `/api/tenant/${TEST_ORGANISATION_1.id}`;
+  const roleOf = async (userId: string) =>
+    (
+      await getDb()
+        .select({ role: tenantMembers.role })
+        .from(tenantMembers)
+        .where(
+          and(
+            eq(tenantMembers.tenantId, TEST_ORGANISATION_1.id),
+            eq(tenantMembers.userId, userId)
+          )
+        )
+    )[0]?.role;
+
+  beforeAll(async () => {
+    await getDb()
+      .delete(webauthnCredentials)
+      .where(eq(webauthnCredentials.userId, owner.id));
+    await ownerKey.register(owner.id);
+  });
+
+  afterEach(async () => {
+    _GLOBAL_SERVER_CONFIG.privilegedTenantActionsRequireStepUp = false;
+    await getDb()
+      .update(tenantMembers)
+      .set({ role: "member" })
+      .where(
+        and(
+          eq(tenantMembers.tenantId, TEST_ORGANISATION_1.id),
+          eq(tenantMembers.userId, withoutPasskey.id)
+        )
+      );
+  });
+
+  afterAll(async () => {
+    await getDb()
+      .delete(webauthnCredentials)
+      .where(eq(webauthnCredentials.userId, owner.id));
+    await getDb()
+      .delete(tenantInvitations)
+      .where(
+        inArray(tenantInvitations.email, [
+          "step-up-invite@example.com",
+          "step-up-member-invite@example.com",
+        ])
+      );
+  });
+
+  test("off by default: a role change needs no step-up", async () => {
+    const token = await passwordLogin(owner);
+    const r = await call(
+      "PUT",
+      `${tenant}/members/${withoutPasskey.id}`,
+      token,
+      { role: "admin" }
+    );
+    expect(r.status).toBe(200);
+    expect(await roleOf(withoutPasskey.id)).toBe("admin");
+  });
+
+  test("when on, a role change needs a fresh step-up", async () => {
+    _GLOBAL_SERVER_CONFIG.privilegedTenantActionsRequireStepUp = true;
+    const token = await passwordLogin(owner);
+    const path = `${tenant}/members/${withoutPasskey.id}`;
+
+    const blocked = await call("PUT", path, token, { role: "admin" });
+    expect(blocked.status).toBe(403);
+    expect(blocked.json.error).toBe("step_up_required");
+    expect(await roleOf(withoutPasskey.id)).toBe("member");
+
+    // An old proof is not enough.
+    expect((await stepUp(token, ownerKey)).status).toBe(200);
+    await setPasskeyVerifiedAt(token, new Date(Date.now() - 6 * 60_000));
+    expect((await call("PUT", path, token, { role: "admin" })).status).toBe(
+      403
+    );
+
+    expect((await stepUp(token, ownerKey)).status).toBe(200);
+    expect((await call("PUT", path, token, { role: "admin" })).status).toBe(
+      200
+    );
+    expect(await roleOf(withoutPasskey.id)).toBe("admin");
+  });
+
+  test("when on, granting admin/owner by invite or add needs a step-up", async () => {
+    _GLOBAL_SERVER_CONFIG.privilegedTenantActionsRequireStepUp = true;
+    const token = await passwordLogin(owner);
+    const invite = await call("POST", `${tenant}/invite`, token, {
+      email: "step-up-invite@example.com",
+      role: "admin",
+      sendMail: false,
+    });
+    expect(invite.status).toBe(403);
+    expect(invite.json.error).toBe("step_up_required");
+
+    const add = await call("POST", `${tenant}/members`, token, {
+      userId: withoutPasskey.id,
+      role: "owner",
+    });
+    expect(add.status).toBe(403);
+  });
+
+  test("when on, deleting the tenant needs a step-up", async () => {
+    _GLOBAL_SERVER_CONFIG.privilegedTenantActionsRequireStepUp = true;
+    const token = await passwordLogin(owner);
+    const r = await call("DELETE", tenant, token);
+    expect(r.status).toBe(403);
+    expect(r.json.error).toBe("step_up_required");
+  });
+
+  test("when on, everyday tenant admin work stays free", async () => {
+    _GLOBAL_SERVER_CONFIG.privilegedTenantActionsRequireStepUp = true;
+    const token = await passwordLogin(owner);
+    const invite = await call("POST", `${tenant}/invite`, token, {
+      email: "step-up-member-invite@example.com",
+      role: "member",
+      sendMail: false,
+    });
+    expect(invite.status).toBe(200);
   });
 });
