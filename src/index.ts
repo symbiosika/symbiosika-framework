@@ -35,6 +35,7 @@ import {
 // Registration actions
 import {
   registerPostRegisterAction,
+  registerPostOAuthLoginAction,
   registerPreRegisterCustomVerification,
   registerPostEmailChangeAction,
   registerPreEmailChangeVerification,
@@ -223,6 +224,7 @@ export const defineServer = (config: ServerSpecificConfig) => {
       registerPostRegisterAction(action);
     });
   }
+  config.customPostOAuthLoginActions?.forEach(registerPostOAuthLoginAction);
 
   /**
    * Register the hooks of the e-mail change flow

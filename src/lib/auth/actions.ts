@@ -1,5 +1,6 @@
 import type {
   CustomPostEmailChangeAction,
+  CustomPostOAuthLoginAction,
   CustomPostRegisterAction,
   CustomPreEmailChangeVerification,
   CustomPreRegisterVerification,
@@ -63,6 +64,16 @@ export const registerPostRegisterAction = (
   action: CustomPostRegisterAction
 ) => {
   postRegisterActions.push(action);
+};
+
+/** Run after every social login, see `CustomPostOAuthLoginAction` */
+export const postOAuthLoginActions: CustomPostOAuthLoginAction[] = [];
+
+/** Register a new server-wide action for social logins */
+export const registerPostOAuthLoginAction = (
+  action: CustomPostOAuthLoginAction
+) => {
+  postOAuthLoginActions.push(action);
 };
 
 /**

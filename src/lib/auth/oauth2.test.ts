@@ -206,6 +206,9 @@ describe("OAuth login transaction", () => {
     expect(sanitizeOAuthRedirect("//evil.example.com", "/fallback")).toBe(
       "/fallback"
     );
+    expect(sanitizeOAuthRedirect("/\\evil.example.com", "/fallback")).toBe(
+      "/fallback"
+    );
     expect(sanitizeOAuthRedirect("https://evil.example.com", "/fallback")).toBe(
       "/fallback"
     );
