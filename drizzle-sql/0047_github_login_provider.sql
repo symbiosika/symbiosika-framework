@@ -1,0 +1,1 @@
+ALTER TYPE "public"."user_provider" ADD VALUE 'github';

@@ -87,6 +87,7 @@ export const userProviderEnum = pgEnum("user_provider", [
   "microsoft",
   "auth0",
   "hanko",
+  "github",
 ]);
 
 export const users = pgBaseTable(

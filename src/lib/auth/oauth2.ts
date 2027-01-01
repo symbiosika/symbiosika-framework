@@ -1,5 +1,6 @@
 /**
- * Social login ("Sign in with Google" / "Sign in with Microsoft 365").
+ * Social login ("Sign in with Google" / "Sign in with Microsoft 365" /
+ * "Sign in with GitHub").
  *
  * The flow is the OAuth2 authorization code flow with PKCE:
  *
@@ -19,6 +20,11 @@
  *   MICROSOFT_TENANT_ID   optional directory to authenticate against; defaults
  *                         to `common`. Use the tenant GUID or `organizations`
  *                         to restrict the login to one Entra directory.
+ *   GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET   of a GitHub App or an OAuth App
+ *   GITHUB_OAUTH_SCOPES   optional, OAuth Apps only (GitHub Apps ignore scopes
+ *                         and use the permissions of their registration);
+ *                         defaults to `read:user user:email`
+ *   GITHUB_URL / GITHUB_API_URL   optional, for GitHub Enterprise Server
  *
  * Redirect URI to register with the provider:
  *   <baseUrl><basePath>/user/auth/<provider>/callback
@@ -43,9 +49,13 @@ import { updateUser } from "../usermanagement/user";
 import log from "../log";
 import { normalizeEmail } from "../utils/email";
 
-export type OAuthProvider = "google" | "microsoft";
+export type OAuthProvider = "google" | "microsoft" | "github";
 
-export const OAUTH_PROVIDERS: OAuthProvider[] = ["google", "microsoft"];
+export const OAUTH_PROVIDERS: OAuthProvider[] = [
+  "google",
+  "microsoft",
+  "github",
+];
 
 export const isOAuthProvider = (value: string): value is OAuthProvider =>
   (OAUTH_PROVIDERS as string[]).includes(value);
@@ -54,20 +64,30 @@ export const isOAuthProvider = (value: string): value is OAuthProvider =>
  * Read lazily, not at import time: `defineServer` may be called after this
  * module is first imported, and tests need to toggle providers.
  */
-const credentials = (provider: OAuthProvider) =>
-  provider === "google"
-    ? {
-        clientId: process.env.GOOGLE_CLIENT_ID || "",
-        clientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
-      }
-    : {
-        clientId: process.env.MICROSOFT_CLIENT_ID || "",
-        clientSecret: process.env.MICROSOFT_CLIENT_SECRET || "",
-      };
+const credentials = (provider: OAuthProvider) => {
+  const prefix = provider.toUpperCase();
+  return {
+    clientId: process.env[`${prefix}_CLIENT_ID`] || "",
+    clientSecret: process.env[`${prefix}_CLIENT_SECRET`] || "",
+  };
+};
 
 const microsoftDirectory = () => process.env.MICROSOFT_TENANT_ID || "common";
 
+const githubUrl = () =>
+  (process.env.GITHUB_URL || "https://github.com").replace(/\/$/, "");
+const githubApiUrl = () =>
+  (process.env.GITHUB_API_URL || "https://api.github.com").replace(/\/$/, "");
+
 const endpoints = (provider: OAuthProvider) => {
+  if (provider === "github") {
+    return {
+      authorize: `${githubUrl()}/login/oauth/authorize`,
+      token: `${githubUrl()}/login/oauth/access_token`,
+      // Without `user:email` the verified address cannot be read.
+      scope: process.env.GITHUB_OAUTH_SCOPES || "read:user user:email",
+    };
+  }
   if (provider === "google") {
     return {
       authorize: "https://accounts.google.com/o/oauth2/v2/auth",
@@ -121,6 +141,12 @@ if (isOAuthProviderActive("microsoft")) {
         : "") +
       ". Redirect URI: " +
       getOAuthRedirectUri("microsoft")
+  );
+}
+
+if (isOAuthProviderActive("github")) {
+  log.info(
+    "GitHub Auth active. Redirect URI: " + getOAuthRedirectUri("github")
   );
 }
 
@@ -211,14 +237,15 @@ export const decodeOAuthTransaction = (
 /**
  * Only server-relative targets are accepted after a login — otherwise the login
  * endpoint would double as an open redirect. `//host` is protocol-relative and
- * therefore off-site despite the leading slash.
+ * therefore off-site despite the leading slash, and browsers read a backslash
+ * as a slash, so `/\host` is the same thing.
  */
 export const sanitizeOAuthRedirect = (
   redirect: string | undefined,
   fallback: string
 ): string => {
   if (!redirect) return fallback;
-  if (!redirect.startsWith("/") || redirect.startsWith("//")) return fallback;
+  if (!/^\/(?![/\\])/.test(redirect)) return fallback;
   return redirect;
 };
 
@@ -234,7 +261,7 @@ export type OAuthProfile = {
 
 /**
  * Look an account up by the provider's subject id (`extUserId`) — Microsoft's
- * `oid`, Google's `sub`.
+ * `oid`, Google's `sub`, GitHub's numeric `id`.
  *
  * Two guards:
  *  - an empty id never matches. `extUserId` defaults to `""`, so every local
@@ -562,7 +589,10 @@ export const completePendingOAuthRegistration = async (
   const email = normalizeEmail(profile.email);
 
   // Re-checked here: the app's rules may have changed since the callback.
-  await runPreRegisterVerifications(email, { invitationCode });
+  await runPreRegisterVerifications(email, {
+    invitationCode,
+    oauthProvider: profile.provider,
+  });
 
   // The gate may have been lifted in the meantime (last code deactivated, or an
   // invitation for this address created) — then no code is demanded any more.
@@ -591,6 +621,14 @@ export const completePendingOAuthRegistration = async (
 
 /* ── Provider calls ──────────────────────────────────────────────────────── */
 
+/** The identity is fine, but it comes without an address we can trust. */
+export class OAuthNoUsableEmailError extends Error {
+  constructor(provider: OAuthProvider) {
+    super(`${provider} account has no usable e-mail address`);
+    this.name = "OAuthNoUsableEmailError";
+  }
+}
+
 /** Exchange the authorization code for an access token. */
 async function exchangeCodeForToken(
   provider: OAuthProvider,
@@ -610,7 +648,11 @@ async function exchangeCodeForToken(
 
   const response = await fetch(endpoints(provider).token, {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      // GitHub answers form-encoded unless asked for JSON.
+      Accept: "application/json",
+    },
     body,
   });
 
@@ -631,11 +673,66 @@ async function exchangeCodeForToken(
   return payload.access_token;
 }
 
+/** GET from the GitHub API, which refuses requests without a User-Agent. */
+async function fetchGitHub(path: string, accessToken: string): Promise<any> {
+  const response = await fetch(`${githubApiUrl()}${path}`, {
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${accessToken}`,
+      "User-Agent": "symbiosika-framework",
+    },
+  });
+  const payload = (await response.json().catch(() => null)) as any;
+  if (!response.ok || !payload) {
+    throw new Error(
+      `github request ${path} failed: ${payload?.message ?? response.status}`
+    );
+  }
+  return payload;
+}
+
+/**
+ * GitHub's identity. The address always comes from `/user/emails`: the `email`
+ * of `/user` is null unless the user made one public, and nothing there says
+ * whether it is verified. Accounts are linked by address, so anything but the
+ * primary, verified one is refused.
+ */
+async function fetchGitHubProfile(accessToken: string): Promise<OAuthProfile> {
+  const [user, emails] = await Promise.all([
+    fetchGitHub("/user", accessToken),
+    fetchGitHub("/user/emails?per_page=100", accessToken),
+  ]);
+
+  const id = String(user.id ?? "");
+  if (id === "") throw new Error("github profile has no subject id");
+
+  const email = (
+    emails as { email: string; primary: boolean; verified: boolean }[]
+  ).find((e) => e.primary === true && e.verified === true)?.email;
+  if (!email) throw new OAuthNoUsableEmailError("github");
+
+  // One free-text name, and it is optional.
+  const names = String(user.name || user.login || "")
+    .trim()
+    .split(/\s+/);
+  const surname = names.length > 1 ? names.pop()! : "";
+
+  return {
+    email: normalizeEmail(email),
+    id,
+    provider: "github",
+    firstname: names.join(" ").slice(0, 255),
+    surname: surname.slice(0, 255),
+  };
+}
+
 /** Read the signed-in identity from the provider. */
 async function fetchOAuthProfile(
   provider: OAuthProvider,
   accessToken: string
 ): Promise<OAuthProfile> {
+  if (provider === "github") return fetchGitHubProfile(accessToken);
+
   const url =
     provider === "google"
       ? "https://www.googleapis.com/oauth2/v3/userinfo"
@@ -663,7 +760,7 @@ async function fetchOAuthProfile(
     .toLowerCase();
 
   if (!email.includes("@")) {
-    throw new Error(`${provider} account has no usable e-mail address`);
+    throw new OAuthNoUsableEmailError(provider);
   }
 
   // The provider's stable subject id: Microsoft's `oid`, Google's `sub`. It is
@@ -700,6 +797,8 @@ export type OAuthCallbackResult =
         ReturnType<typeof generateUserSessionJwt>
       >["expiresAt"];
       user: NonNullable<Awaited<ReturnType<typeof findOAuthUser>>>;
+      /** The provider's token, for `customPostOAuthLoginActions`. Secret. */
+      accessToken: string;
     }
   | {
       status: "invitation_code_required";
@@ -739,7 +838,7 @@ export const OAuthAuth = {
       // App-level rules may refuse the address outright. Checked before the
       // invitation-code gate, so a refused address is not first asked for a
       // code it could never use.
-      await runPreRegisterVerifications(email, {});
+      await runPreRegisterVerifications(email, { oauthProvider: provider });
 
       if (await needsInvitationCodeToRegister(email)) {
         log.info(
@@ -769,7 +868,7 @@ export const OAuthAuth = {
       { auth: { authMethod: "oauth" } }
     );
 
-    return { status: "authenticated", token, expiresAt, user };
+    return { status: "authenticated", token, expiresAt, user, accessToken };
   },
 
   /** Backwards-compatible wrappers around `handleCallback`. */
@@ -779,6 +878,10 @@ export const OAuthAuth = {
 
   async handleMicrosoftCallback(code: string, codeVerifier?: string) {
     return this.handleCallback("microsoft", code, codeVerifier);
+  },
+
+  async handleGitHubCallback(code: string, codeVerifier?: string) {
+    return this.handleCallback("github", code, codeVerifier);
   },
 
   /** URL the browser is sent to in order to pick an account. */
@@ -802,6 +905,10 @@ export const OAuthAuth = {
       params.delete("response_mode");
       params.set("prompt", "select_account");
     }
+    if (provider === "github") {
+      params.delete("response_type");
+      params.delete("response_mode");
+    }
 
     if (options?.state) params.set("state", options.state);
     if (options?.codeChallenge) {
@@ -820,10 +927,15 @@ export const OAuthAuth = {
     return this.getAuthUrl("microsoft", options);
   },
 
+  getGitHubAuthUrl(options?: { state?: string; codeChallenge?: string }) {
+    return this.getAuthUrl("github", options);
+  },
+
   getAvailableOAuthProviders() {
     return {
       google: isOAuthProviderActive("google"),
       microsoft: isOAuthProviderActive("microsoft"),
+      github: isOAuthProviderActive("github"),
     };
   },
 };

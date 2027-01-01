@@ -330,6 +330,13 @@
       "when": 1796463416089,
       "tag": "0046_session_auth_context",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798815181479,
+      "tag": "0047_github_login_provider",
+      "breakpoints": true
     }
   ]
 }

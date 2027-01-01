@@ -29,6 +29,7 @@ import {
   OAUTH_PENDING_REGISTRATION_COOKIE,
   OAUTH_PENDING_REGISTRATION_TTL_SECONDS,
   OAuthAuth,
+  OAuthNoUsableEmailError,
   completePendingOAuthRegistration,
   verifyPendingRegistrationToken,
   createOAuthCodeChallenge,
@@ -52,7 +53,10 @@ import {
 } from "../../lib/auth/auth-cookies";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { revokeSessionByToken } from "../../lib/auth/sessions";
-import { PreRegisterVerificationError } from "../../lib/auth/actions";
+import {
+  PreRegisterVerificationError,
+  postOAuthLoginActions,
+} from "../../lib/auth/actions";
 import { isPasswordLoginEnabled } from "../../lib/auth/password-login";
 import { deleteCachedToken } from "../../lib/utils/redis-cache";
 
@@ -64,6 +68,8 @@ export type OAuthLoginError =
   | "oauth_unavailable"
   | "oauth_cancelled"
   | "oauth_failed"
+  /** The provider knows no (verified) address for the account. */
+  | "oauth_no_email"
   /** A pre-register verification of the app refused the address. */
   | "registration_not_allowed";
 
@@ -1064,6 +1070,14 @@ export function definePublicUserRoutes(
           );
         }
 
+        for (const action of postOAuthLoginActions) {
+          await action(c, {
+            provider,
+            userId: result.user.id,
+            accessToken: result.accessToken,
+          });
+        }
+
         setAuthCookies(c, result.token);
 
         return c.redirect(transaction.redirect);
@@ -1071,6 +1085,10 @@ export function definePublicUserRoutes(
         if (err instanceof PreRegisterVerificationError) {
           log.info(`${provider} sign-up refused: ${err.reason}`);
           return c.redirect(oauthLoginError("registration_not_allowed"));
+        }
+        if (err instanceof OAuthNoUsableEmailError) {
+          log.info(`${provider} login refused: ${err.message}`);
+          return c.redirect(oauthLoginError("oauth_no_email"));
         }
         log.error(`${provider} login failed: ${err}`);
         return c.redirect(oauthLoginError("oauth_failed"));

@@ -53,6 +53,7 @@ defineServer({
   // Hooks
   customPreRegisterCustomVerifications: [(email, meta) => Promise<void>],
   customPostRegisterActions: [(userId, email) => Promise<void>],
+  customPostOAuthLoginActions: [(c, { provider, userId, accessToken }) => Promise<void>],  // every social login (google | microsoft | github)
   customPostEmailSendActions: [(context: EmailSentContext) => Promise<void>],  // every outgoing mail, login mails included
 
   // Features

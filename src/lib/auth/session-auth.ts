@@ -27,7 +27,7 @@ export const SESSION_AUTH_METHODS = [
   "passkey",
   "email_link", // magic link, e-mail verification link, invitation link
   "email_code", // e-mail OTP
-  "oauth", // social login (Google, Microsoft, ...)
+  "oauth", // social login (Google, Microsoft, GitHub)
   "impersonation",
   "unknown",
 ] as const;

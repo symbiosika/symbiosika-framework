@@ -101,7 +101,7 @@ The following endpoints are available for user authentication and registration:
   ```
 
 - **GET `/api/v1/user/oauth-providers`**  
-  List available OAuth providers (`{ "google": bool, "microsoft": bool }`).
+  List available OAuth providers (`{ "google": bool, "microsoft": bool, "github": bool }`).
   A provider counts as available only when **both** its client id and its
   client secret are configured — a login page can use this to decide whether to
   offer the button at all.
@@ -121,7 +121,7 @@ The following endpoints are available for user authentication and registration:
   `jwt_present`) — the session token never travels through a URL. Then redirects
   to the target from the login transaction.
   **Query:** `?code=...&state=...` (or `?error=...` when the user cancels).
-  Failures redirect to `loginUrl?error=oauth_unavailable|oauth_cancelled|oauth_failed`.
+  Failures redirect to `loginUrl?error=oauth_unavailable|oauth_cancelled|oauth_failed|oauth_no_email|registration_not_allowed`.
   When the address is unknown **and** the instance requires an invitation code,
   no account is created — see "Social sign-up with a required invitation code".
 
@@ -166,7 +166,7 @@ log in, so registering somebody else's address does not grant access.
 
 ### Social sign-up with a required invitation code
 
-A verified Microsoft / Google identity proves *who* somebody is, not that they
+A verified Microsoft / Google / GitHub identity proves *who* somebody is, not that they
 are allowed to use the instance. So when general invitation codes are active
 (`invitation_codes` with `is_active = true`) and a social login arrives for an
 address that has **no account and no pending tenant invitation**, the callback
@@ -200,13 +200,13 @@ token expires.
 An OAuth identity is resolved in this order:
 
 1. **the provider's subject id** (`users.extUserId`) — Microsoft's `oid`,
-   Google's `sub`. It is immutable, so the login keeps hitting the right account
+   Google's `sub`, GitHub's numeric `id`. It is immutable, so the login keeps hitting the right account
    after the address was renamed in the directory. An empty id never matches
    (it is the column default on every local account), and a hit belonging to a
    *different* social provider is ignored — the id spaces are unrelated.
 2. **the e-mail address** the provider just verified. `users.email` is unique,
    so one address is one account: a user created by a magic link (`provider:
-   "local"`) can sign in with Microsoft or Google, and the subject id is
+   "local"`) can sign in with any of the providers, and the subject id is
    **backfilled** onto that account so step 1 catches it from then on.
    Resolving by `email + provider` instead would try to insert a second row for
    an existing address, which the unique index rejects.
@@ -239,6 +239,9 @@ password until one is set via password reset.
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | enables "Sign in with Google" |
 | `MICROSOFT_CLIENT_ID` / `MICROSOFT_CLIENT_SECRET` | enables "Sign in with Microsoft" |
 | `MICROSOFT_TENANT_ID` | optional Entra directory (tenant GUID or `organizations`); defaults to `common` |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | enables "Sign in with GitHub" |
+| `GITHUB_OAUTH_SCOPES` | optional, OAuth Apps only; defaults to `read:user user:email` |
+| `GITHUB_URL` / `GITHUB_API_URL` | optional, for GitHub Enterprise Server (`https://ghe.example.com`, `https://ghe.example.com/api/v3`) |
 
 `defineServer` options: `oauthCallbackUrl` (where a successful login lands by
 default) and `oauthInvitationCodeUrl` (the page that asks a brand-new user for
@@ -246,6 +249,34 @@ an invitation code, default `/oauth-invitation-code.html`).
 
 Redirect URI to register with the provider:
 `<baseUrl><basePath>/user/auth/<provider>/callback`
+
+**GitHub** works with a GitHub App (recommended, needs the account permission
+"Email addresses: read-only") or a classic OAuth App. The address is read from
+`/user/emails` and must be primary **and** verified; `/user` often has none and
+does not say whether it is verified. Otherwise the login ends with
+`oauth_no_email`.
+
+### Using the provider's API
+
+The framework discards the provider's access token after the login. An app that
+wants to call the provider as this user picks it up with a hook:
+
+```ts
+defineServer({
+  // ...
+  customPostOAuthLoginActions: [
+    async (c, { provider, userId, accessToken }) => {
+      if (provider === "github") storeTokenEncrypted(c, userId, accessToken);
+    },
+  ],
+});
+```
+
+It runs on every social login before the auth cookies are set; throwing aborts
+the login. It does not run when a sign-up is completed with an invitation code.
+`customPreRegisterCustomVerifications` receive `meta.oauthProvider` for a social
+sign-up, e.g. to allow new accounts through one provider only (combine it with
+`disablePasswordLogin`, as the password sign-up passes the client's `meta`).
 
 ### Disabling the password login
 

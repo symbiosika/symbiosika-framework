@@ -247,6 +247,11 @@ export interface ServerSpecificConfig {
    */
   customPreRegisterCustomVerifications?: CustomPreRegisterVerification[];
   customPostRegisterActions?: CustomPostRegisterAction[];
+  /**
+   * Run after a social login, before the auth cookies are set. This is the only
+   * place an app gets the provider's access token; the framework discards it.
+   */
+  customPostOAuthLoginActions?: CustomPostOAuthLoginAction[];
   customPostConnectionActions?: CustomPostConnectionAction[];
 
   // Email change flow
@@ -373,10 +378,34 @@ export interface DBStandardData {
   entries: any[];
 }
 
+/**
+ * Custom pre-register verification.
+ *
+ * For a social sign-up `meta.oauthProvider` names the provider. The password
+ * register endpoint passes the client's own `meta` through, so only rely on it
+ * together with `disablePasswordLogin`.
+ */
 export type CustomPreRegisterVerification = (
   email: string,
   meta: any
 ) => Promise<{ success: boolean; message?: string }>;
+
+/**
+ * Custom post-OAuth-login action: every social login (not only the first one),
+ * with the request context and the provider's access token, e.g. to call the
+ * provider's API as this user later on. Throwing aborts the login.
+ *
+ * Not called when a sign-up is completed with an invitation code: the token is
+ * not kept while the user looks for the code. The next login calls it again.
+ */
+export type CustomPostOAuthLoginAction = (
+  c: Context,
+  login: {
+    provider: "google" | "microsoft" | "github";
+    userId: string;
+    accessToken: string;
+  }
+) => Promise<void>;
 
 /**
  * Custom post-register action.
